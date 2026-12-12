@@ -13,6 +13,8 @@ import type { ScannerApi } from "@/workers/scanner.worker";
 import { frame, type Quad } from "@/lib/scanner/geometry";
 import { Transfer, Result, type Receiver } from "./Transfer";
 import Thumbnail from "./Thumbnail";
+import { useFeedback } from "./Feedback";
+import Range from "./Range";
 import { fileDrag } from "./fileDrag";
 import Camera, { pixels, sample } from "./Camera";
 import CornerEditor from "./CornerEditor";
@@ -96,8 +98,8 @@ export default function Scanner({
   const [camera, open] = useState(false),
     [sound, toggle] = useState(false),
     [busy, wait] = useState(false);
-  const [error, fail] = useState(""),
-    [replace, retake] = useState(false);
+  const { ask, notify: fail } = useFeedback();
+  const [replace, retake] = useState(false);
   const [ext, format] = useState("pdf"),
     [name, rename] = useState("スキャン"),
     [paper, size] = useState("auto"),
@@ -250,7 +252,7 @@ export default function Scanner({
         <h2>書類スキャン</h2>
         <small>{pages.length}ページ</small>
       </div>
-      {error && <p role="alert">{error}</p>}
+
       {active && camera && (
         <Camera
           close={close}
@@ -352,8 +354,14 @@ export default function Scanner({
                   撮り直す
                 </button>
                 <button
-                  onClick={() => {
-                    if (confirm("このページを削除しますか？")) {
+                  onClick={async () => {
+                    if (
+                      await ask({
+                        title: index + 1 + "ページ目を削除しますか？",
+                        action: "削除する",
+                        destructive: true,
+                      })
+                    ) {
                       set(pages.filter((p) => p !== page));
                       select(Math.max(0, index - 1));
                     }
@@ -526,16 +534,13 @@ export default function Scanner({
                     />
                   </label>
                   {ext !== "png" && (
-                    <label>
-                      品質 {quality}%{" "}
-                      <input
-                        type="range"
-                        min="1"
-                        max="100"
-                        value={quality}
-                        onChange={(e) => adjust(+e.target.value)}
-                      />
-                    </label>
+                    <Range
+                      label="品質"
+                      min={1}
+                      max={100}
+                      value={quality}
+                      onChange={adjust}
+                    />
                   )}
                   {ext === "pdf" && (
                     <>
@@ -628,7 +633,9 @@ export default function Scanner({
           </>
         )}
       </fieldset>
-      {busy && <small role="status">処理中…</small>}
+      {busy && (
+        <div className="loading-edge" role="status" aria-label="処理中" />
+      )}
     </section>
   );
 }

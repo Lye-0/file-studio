@@ -92,10 +92,10 @@ test("source PDF rotation is preserved", async ({ page }) => {
     mimeType: "application/pdf",
     buffer: Buffer.from(await pdf.save()),
   });
-  await page.locator("[draggable=true]").first().click();
+  await page.locator(".sheet-preview").first().click();
   await page
     .locator("[data-drop=pdf]")
-    .getByText("右回転", { exact: false })
+    .getByRole("button", { name: "右回転" })
     .first()
     .click();
   const saved = page.waitForEvent("download", { timeout: 10000 });
@@ -189,7 +189,9 @@ test("PDF selected pages can be converted to images", async ({ page }) => {
     mimeType: "application/pdf",
     buffer: Buffer.from(await pdf.save()),
   });
-  await page.getByPlaceholder("すべて（例 1,3）").fill("2");
+  await page.getByText("ページを選択", { exact: false }).first().click();
+  await page.getByRole("button", { name: "1ページ目" }).click();
+  await page.getByRole("button", { name: "決定" }).click();
   await page.getByRole("button", { name: "1件を変換" }).click();
   await expect(page.locator(".shelf")).toContainText("x-2.png");
   await expect(page.locator(".shelf")).not.toContainText("x-1.png");
@@ -251,6 +253,7 @@ test("scan output only, camera options, sound and theme", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.getByText("カメラを起動").click();
   await expect(page.locator(".shutter")).toBeEnabled();
+  await expect(page.locator(".cam-bar button").first()).not.toBeFocused();
   await expect(page.locator(".cam-options")).toHaveCount(0);
   const video = await page.locator("video").boundingBox();
   expect(video!.height).toBeGreaterThan(820);
@@ -268,11 +271,11 @@ test("scan output only, camera options, sound and theme", async ({ page }) => {
         };
     };
   });
-  await page.getByRole("switch", { name: "画角全体を表示" }).click();
+  await page.getByRole("switch", { name: "写る範囲を広げる" }).click();
   await expect
     .poll(async () => (await page.locator("video").boundingBox())!.height)
     .toBeLessThan(500);
-  await page.getByRole("switch", { name: "画角全体を表示" }).click();
+  await page.getByRole("switch", { name: "写る範囲を広げる" }).click();
   await page.getByRole("switch", { name: "撮影音" }).click();
   await expect(page.locator("body")).toHaveAttribute("data-played", "1");
   await page.screenshot({ path: "test-results/camera.png" });
@@ -327,4 +330,158 @@ test("image previews on each tab and TIFF fallback", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     375,
   );
+});
+
+test("PDF pages, dialogs, drop target and slider geometry", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 780 });
+  await page.goto("/");
+  await page.getByLabel("ダークモードに切替").click();
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 3; i++)
+    doc
+      .addPage([300 + i * 10, 400])
+      .drawText("Document " + (i + 1), { x: 32, y: 320, size: 24 });
+  await page.locator("[data-drop=convert] input[type=file]").setInputFiles({
+    name: "スキャン.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  });
+  await expect(page.locator(".source-preview img[src]")).toBeVisible();
+  await page
+    .locator(".source-preview img")
+    .evaluate((el) => (el as HTMLImageElement).decode());
+  await page.screenshot({ path: "test-results/flow.png" });
+  await page.locator(".page-choice").click();
+  await expect(page.locator(".pick-grid img")).toHaveCount(3);
+  await page.getByRole("button", { name: "2ページ目" }).click();
+  await page.screenshot({ path: "test-results/picker.png" });
+  await page.getByText("決定", { exact: true }).click();
+  await page.getByLabel("選択したファイルの操作").click();
+  await page.getByText("名前を変更", { exact: true }).click();
+  await page.getByLabel("ファイル名", { exact: true }).fill("sample");
+  await page.getByText("変更する", { exact: true }).click();
+  await expect(page.locator(".entry")).toContainText("sample.pdf");
+  const a = await page.locator(".entry .grip").boundingBox(),
+    b = await page.locator("nav [data-drop=pdf]").boundingBox();
+  await page.mouse.move(a!.x + 10, a!.y + 18);
+  await page.mouse.down();
+  await page.mouse.move(b!.x + 30, b!.y + 22, { steps: 8 });
+  await expect(page.locator("nav [data-receive]")).toBeVisible();
+  await page.screenshot({ path: "test-results/drag.png" });
+  await page.mouse.up();
+  await expect(page.locator(".pdf-tile")).toHaveCount(3);
+  await page
+    .locator(".page-grip")
+    .first()
+    .dragTo(page.locator(".pdf-tile").last());
+  await page.locator(".sheet-preview").nth(1).click();
+  await page.screenshot({
+    path: "test-results/pdf-mobile.png",
+    fullPage: true,
+  });
+  const download = page.waitForEvent("download");
+  await page
+    .locator("[data-drop=pdf]")
+    .getByText("ダウンロード", { exact: true })
+    .click();
+  const fs = await import("node:fs/promises");
+  const moved = await PDFDocument.load(
+    await fs.readFile(await (await download).path()),
+  );
+  expect(moved.getPages().map((p) => p.getWidth())).toEqual([310, 320, 300]);
+  await page.locator("nav [data-drop=scan]").click();
+  await page.locator(".scan input[type=file]").setInputFiles(await image(page));
+  await expect(page.locator(".photo img")).toBeVisible();
+  await page.locator(".export-settings summary").click();
+  const paper = page.locator(".export-settings select").first();
+  await paper.scrollIntoViewIfNeeded();
+  await page.getByRole("slider", { name: "品質" }).focus();
+  const pos = await paper.boundingBox();
+  for (const key of ["Home", "End"]) {
+    await page.getByRole("slider", { name: "品質" }).press(key);
+    expect(await paper.boundingBox()).toEqual(pos);
+  }
+  const zoom = page.getByRole("slider", { name: "拡大" });
+  await zoom.focus();
+  const before = await zoom.boundingBox();
+  await zoom.press("End");
+  expect(await zoom.boundingBox()).toEqual(before);
+  await page.screenshot({ path: "test-results/sliders.png", fullPage: true });
+});
+
+test("notification overlays, share cancellation and PDF transfer dialog", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", {
+      configurable: true,
+      value: () => true,
+    });
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async () => {
+        throw new DOMException(
+          "Abort due to cancellation of share.",
+          "AbortError",
+        );
+      },
+    });
+  });
+  await page.goto("/");
+  const doc = await PDFDocument.create();
+  doc.addPage();
+  doc.addPage();
+  await page.locator("aside input").setInputFiles({
+    name: "scan.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  });
+  await expect(page.locator(".flash-note")).toHaveCSS("position", "fixed");
+  await page.getByLabel("通知を閉じる").click();
+  await expect(page.locator(".flash-note")).toHaveCount(0);
+  await page.getByLabel("選択したファイルの操作").click();
+  await page
+    .locator("#file-actions")
+    .getByText("共有", { exact: true })
+    .click();
+  await expect(page.locator(".flash-note")).toHaveCount(0);
+  await page
+    .locator(".entry .grip")
+    .dragTo(page.locator("nav [data-drop=edit]"));
+  await expect(
+    page.getByRole("dialog", { name: "画像にするページを選択" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "1ページ目" }).click();
+  await page.getByText("画像編集で開く", { exact: true }).click();
+  await expect(page.locator("[data-drop=edit] img").first()).toBeVisible();
+  await expect(page.locator("article [data-drop=edit]")).toContainText(
+    "scan-2.png",
+  );
+});
+test("split then drag a page to another PDF", async ({ page }) => {
+  await page.goto("/?tab=pdf");
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 3; i++) doc.addPage();
+  await page.locator("[data-drop=pdf] input[type=file]").setInputFiles({
+    name: "split.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  });
+  await page.locator(".sheet-preview").nth(1).click();
+  await page.getByRole("button", { name: "分割" }).click();
+  await expect(page.locator(".pdf-grid")).toHaveCount(2);
+  await page
+    .locator(".pdf-grid")
+    .last()
+    .locator(".page-grip")
+    .first()
+    .dragTo(page.locator(".pdf-grid").first().locator(".sheet-preview"));
+  await expect(
+    page.locator(".pdf-grid").first().locator(".pdf-tile"),
+  ).toHaveCount(2);
+  await expect(
+    page.locator(".pdf-grid").last().locator(".pdf-tile"),
+  ).toHaveCount(1);
 });

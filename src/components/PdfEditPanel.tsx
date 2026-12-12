@@ -1,4 +1,15 @@
 "use client";
+import { useFeedback } from "./Feedback";
+import { dragPdf } from "./pdfDrag";
+import {
+  GripHorizontal,
+  RotateCcw,
+  RotateCw,
+  Scissors,
+  Trash2,
+  FilePlus2,
+  Files,
+} from "lucide-react";
 import { useImperativeHandle, useContext, type Ref } from "react";
 import { Result, Transfer, type Receiver } from "./Transfer";
 import { asFile } from "@/lib/workspace";
@@ -6,14 +17,13 @@ import { asFile } from "@/lib/workspace";
 import { useEffect, useRef, useState } from "react";
 import JSZip from "jszip";
 import { PDFDocument, degrees } from "pdf-lib";
-import FileInputIcon from "@/components/FileInputIcon";
 import FileActionButtons from "@/components/FileActionButtons";
 import { getPdfjs } from "@/lib/utils/pdfjs";
 import { triggerDownload } from "@/lib/utils/download";
 
 /* ── Types ── */
 
-type PdfSource = import("pdfjs-dist").PDFDocumentProxy;
+import { renderThumbnail } from "@/lib/pagePreview";
 interface PdfPageItem {
   id: string;
   source: File;
@@ -26,11 +36,6 @@ interface PdfDocGroup {
   id: string;
   name: string;
   pages: PdfPageItem[];
-}
-
-interface PageDragSource {
-  groupId: string;
-  pageIndex: number;
 }
 
 /* ── Helpers ── */
@@ -54,26 +59,6 @@ function getOutputFilename(
 }
 
 /* ── Thumbnail generation ── */
-
-async function renderThumbnail(
-  pdf: PdfSource,
-  pageIndex: number,
-  maxDim = 200,
-): Promise<string> {
-  const page = await pdf.getPage(pageIndex + 1);
-  const viewport = page.getViewport({ scale: 1 });
-  const scale = maxDim / Math.max(viewport.width, viewport.height);
-  const scaled = page.getViewport({ scale });
-  const canvas = document.createElement("canvas");
-  canvas.width = scaled.width;
-  canvas.height = scaled.height;
-  const ctx = canvas.getContext("2d")!;
-  await page.render({ canvasContext: ctx, canvas, viewport: scaled }).promise;
-  const url = canvas.toDataURL("image/jpeg", 0.7);
-  canvas.width = 0;
-  canvas.height = 0;
-  return url;
-}
 
 async function readPages(source: File) {
   const lib = await getPdfjs();
@@ -125,9 +110,6 @@ function PdfGroupBlock({
   groupIndex,
   totalGroups,
 
-  pageDragSource,
-  onPageDragStart,
-  onPageDragEnd,
   onPageMove,
   onSplit,
   onDelete,
@@ -138,9 +120,6 @@ function PdfGroupBlock({
   groupIndex: number;
   totalGroups: number;
 
-  pageDragSource: PageDragSource | null;
-  onPageDragStart: (groupId: string, pageIndex: number) => void;
-  onPageDragEnd: () => void;
   onPageMove: (
     sourceGroupId: string,
     sourcePageIndex: number,
@@ -150,23 +129,17 @@ function PdfGroupBlock({
   onSplit: (groupId: string, splitIndex: number) => void;
   onDelete: (groupId: string) => void;
   onUpdatePages: (groupId: string, pages: PdfPageItem[]) => void;
-  error: string;
+
   setError: (msg: string) => void;
 }) {
   const api = useContext(Transfer)!;
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<
-    string | null
-  >(null);
-  const [dropIndicatorIndex, setDropIndicatorIndex] = useState<number | null>(
-    null,
-  );
+  const { ask } = useFeedback();
   const [exporting, setExporting] = useState(false);
   const pdfBlobRef = useRef<Blob | null>(null);
 
   const pages = group.pages;
   const selectedIndex = pages.findIndex((p) => p.id === selectedId);
-  const isSource = pageDragSource?.groupId === group.id;
 
   // ページが変更されたらPDF blobキャッシュを無効化
   useEffect(() => {
@@ -188,10 +161,19 @@ function PdfGroupBlock({
     onUpdatePages(group.id, next);
   }
 
-  function deletePage() {
+  async function deletePage() {
     if (selectedIndex < 0) return;
     if (pages.length <= 1) {
-      setConfirmDeleteGroupId(group.id);
+      if (
+        await ask({
+          title: "このPDFを削除しますか？",
+          description:
+            "最後のページを削除すると、このPDFが編集画面から消えます。",
+          destructive: true,
+          action: "削除する",
+        })
+      )
+        onDelete(group.id);
       return;
     }
     pdfBlobRef.current = null;
@@ -201,78 +183,6 @@ function PdfGroupBlock({
     );
     setSelectedId(null);
   }
-
-  function confirmDeleteGroup() {
-    if (confirmDeleteGroupId) {
-      onDelete(confirmDeleteGroupId);
-      setConfirmDeleteGroupId(null);
-      setSelectedId(null);
-    }
-  }
-
-  /* ── Page drag handlers ── */
-
-  function handlePageDragStart(index: number) {
-    onPageDragStart(group.id, index);
-  }
-
-  function handlePageDragOverCard(e: React.DragEvent, index: number) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!pageDragSource) return;
-
-    const card = e.currentTarget;
-    const rect = card.getBoundingClientRect();
-    const centerX = rect.left + rect.width / 2;
-    const isLeftHalf = e.clientX < centerX;
-
-    if (isSource) {
-      // Same-block: account for removed page
-      const vi = index < pageDragSource.pageIndex ? index : index - 1;
-      setDropIndicatorIndex(isLeftHalf ? vi : vi + 1);
-    } else {
-      // Cross-block: direct position in target
-      setDropIndicatorIndex(isLeftHalf ? index : index + 1);
-    }
-  }
-
-  function handlePageDragOverGrid(e: React.DragEvent) {
-    e.preventDefault();
-    if (!pageDragSource) return;
-    setDropIndicatorIndex(pages.length);
-  }
-
-  function handlePageDragLeave(e: React.DragEvent) {
-    // Only clear if leaving the grid entirely
-    const related = e.relatedTarget as HTMLElement;
-    if (related && e.currentTarget.contains(related)) return;
-    setDropIndicatorIndex(null);
-  }
-
-  function handlePageDrop(e: React.DragEvent) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!pageDragSource || dropIndicatorIndex === null) {
-      onPageDragEnd();
-      return;
-    }
-
-    onPageMove(
-      pageDragSource.groupId,
-      pageDragSource.pageIndex,
-      group.id,
-      dropIndicatorIndex,
-    );
-    setDropIndicatorIndex(null);
-    onPageDragEnd();
-  }
-
-  function handlePageDragEnd() {
-    setDropIndicatorIndex(null);
-    onPageDragEnd();
-  }
-
-  /* ── Split ── */
 
   function handleAddPdf() {
     const input = document.createElement("input");
@@ -343,221 +253,116 @@ function PdfGroupBlock({
     return pdfBlobRef.current;
   }
 
-  const isDropTarget = pageDragSource && !isSource;
-
   return (
-    <div
-      className={`rounded-2xl border-2 bg-white p-4 transition sm:p-5 ${
-        isDropTarget ? "border-green-300" : "border-gray-200"
-      }`}
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-gray-700">
-              PDF {groupIndex + 1}
-            </span>
-            <span className="text-xs text-gray-400">{pages.length}ページ</span>
-          </div>
-          <div className="truncate text-xs text-gray-400">{group.name}</div>
+    <div className="pdf-document">
+      <div className="line">
+        <div className="pdf-name">
+          <b>{group.name}</b>
+          <small>{pages.length}ページ</small>
         </div>
-        <button
-          type="button"
-          onClick={handleAddPdf}
-          className="pdf-btn-join shrink-0 whitespace-nowrap"
-        >
-          ＋ PDFを結合
+        <button className="tool" onClick={handleAddPdf}>
+          <FilePlus2 size={16} />
+          結合
         </button>
       </div>
-
-      {/* Toolbar */}
-      {selectedIndex >= 0 && (
-        <div className="pdf-toolbar mt-2 flex items-center rounded-xl border border-gray-200 bg-gray-50 sm:mt-3 sm:px-4 sm:py-2.5 pdf-toolbar-pc">
-          <span className="pdf-status whitespace-nowrap text-gray-400 sm:text-xs">
-            {selectedIndex >= 0 ? `${selectedIndex + 1}ページ目` : "選択"}
-          </span>
-          <button
-            type="button"
-            disabled={selectedIndex < 0}
-            onClick={() => rotatePage(-1)}
-            className="pdf-btn-compact whitespace-nowrap"
-          >
-            ↶ 左回転
-          </button>
-          <button
-            type="button"
-            disabled={selectedIndex < 0}
-            onClick={() => rotatePage(1)}
-            className="pdf-btn-compact whitespace-nowrap"
-          >
-            ↷ 右回転
-          </button>
-          <button
-            type="button"
-            disabled={
-              selectedIndex < 0 || selectedIndex === 0 || pages.length < 2
-            }
-            onClick={() => {
-              if (selectedIndex > 0 && selectedIndex < pages.length) {
+      <div className="page-actions">
+        {selectedIndex < 0 ? (
+          <span>ページを選んで編集 · 取っ手で並べ替え</span>
+        ) : (
+          <>
+            <small>{selectedIndex + 1}ページ目</small>
+            <button
+              aria-label="左回転"
+              title="左回転"
+              onClick={() => rotatePage(-1)}
+            >
+              <RotateCcw />
+            </button>
+            <button
+              aria-label="右回転"
+              title="右回転"
+              onClick={() => rotatePage(1)}
+            >
+              <RotateCw />
+            </button>
+            <button
+              disabled={selectedIndex <= 0}
+              title="このページから分割"
+              onClick={() => {
                 onSplit(group.id, selectedIndex);
                 setSelectedId(null);
-              }
-            }}
-            className="pdf-btn-compact whitespace-nowrap"
-          >
-            分割
-          </button>
-          {/* Spacer */}
-          <div />
-          <button
-            type="button"
-            disabled={selectedIndex < 0}
-            onClick={deletePage}
-            className="pdf-btn-delete whitespace-nowrap"
-          >
-            削除
-          </button>
-        </div>
-      )}
-      {/* Page grid */}
-      <div
-        className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 md:grid-cols-5"
-        onDragOver={handlePageDragOverGrid}
-        onDragLeave={handlePageDragLeave}
-        onDrop={handlePageDrop}
-      >
-        {pages.map((page, index) => {
-          const isSelected = page.id === selectedId;
-          const isDragging = isSource && pageDragSource?.pageIndex === index;
-
-          const vi = isSource
-            ? index < (pageDragSource?.pageIndex ?? Infinity)
-              ? index
-              : index - 1
-            : index;
-          const showLeftIndicator =
-            pageDragSource !== null &&
-            dropIndicatorIndex !== null &&
-            !isDragging &&
-            vi === dropIndicatorIndex;
-          const showRightIndicator =
-            pageDragSource !== null &&
-            dropIndicatorIndex !== null &&
-            !isDragging &&
-            vi + 1 === dropIndicatorIndex;
-
-          return (
-            <div
-              key={page.id}
-              className="relative"
-              data-pdf-group={group.id}
-              data-pdf-index={index}
+              }}
             >
-              {showLeftIndicator && (
-                <div className="absolute -left-[5px] top-1 bottom-1 w-[3px] rounded-full bg-green-500" />
-              )}
-
-              <div
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") selectPage(page.id);
-                }}
-                draggable
-                onDragStart={() => handlePageDragStart(index)}
-                onDragOver={(e) => handlePageDragOverCard(e, index)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  handlePageDrop(e);
-                }}
-                onDragEnd={handlePageDragEnd}
-                onClick={() => selectPage(page.id)}
-                className={`group relative cursor-pointer rounded-xl border-2 bg-white p-1.5 transition sm:p-2 ${
-                  isDragging
-                    ? "opacity-40 shadow-md"
-                    : isSelected
-                      ? "border-green-400 bg-green-50"
-                      : "border-gray-200 hover:border-gray-300"
-                }`}
-              >
-                <div className="aspect-[3/4] overflow-hidden rounded-lg bg-gray-50">
-                  {page.thumbnail ? (
-                    <img
-                      src={page.thumbnail}
-                      alt={`ページ ${index + 1}`}
-                      className="h-full w-full object-contain"
-                      style={{
-                        transform:
-                          page.rotation !== 0
-                            ? `rotate(${page.rotation}deg)`
-                            : undefined,
-                      }}
-                    />
-                  ) : (
-                    <div className="flex h-full items-center justify-center text-xs text-gray-400">
-                      読み込み中…
-                    </div>
-                  )}
-                </div>
-                <div className="mt-1 flex items-center justify-between px-0.5">
-                  <span className="text-xs font-medium text-gray-500">
-                    {index + 1}
-                  </span>
-                  {page.rotation !== 0 && (
-                    <span className="text-[10px] text-gray-400">
-                      {page.rotation}°
-                    </span>
-                  )}
-                </div>
-              </div>
-
+              <Scissors />
+              分割
+            </button>
+            <button
+              aria-label="ページを削除"
+              className="remove-page"
+              onClick={deletePage}
+            >
+              <Trash2 />
+            </button>
+          </>
+        )}
+      </div>
+      <div className="pdf-grid" data-pdf-grid={group.id}>
+        {pages.map((page, i) => (
+          <div className="pdf-tile" key={page.id}>
+            <div className="sheet">
               <button
-                className="pdf-touch"
-                onKeyDown={(e) => {
-                  const delta = ["ArrowLeft", "ArrowUp"].includes(e.key)
-                    ? -1
-                    : ["ArrowRight", "ArrowDown"].includes(e.key)
-                      ? 1
-                      : 0;
-                  if (
-                    delta &&
-                    index + delta >= 0 &&
-                    index + delta < pages.length
-                  ) {
-                    e.preventDefault();
-                    onPageMove(group.id, index, group.id, index + delta);
-                  }
+                className="sheet-preview"
+                onPointerDown={(e) => {
+                  if (e.pointerType === "mouse")
+                    dragPdf(e, group.id, i, onPageMove);
                 }}
-                aria-label={"ページ" + (index + 1) + "をドラッグして移動"}
-                onPointerDown={(e) =>
-                  e.currentTarget.setPointerCapture(e.pointerId)
-                }
-                onPointerUp={(e) => {
-                  const dest = document
-                    .elementFromPoint(e.clientX, e.clientY)
-                    ?.closest<HTMLElement>("[data-pdf-group]")?.dataset;
-                  if (dest?.pdfGroup && dest.pdfIndex !== undefined)
-                    onPageMove(
-                      group.id,
-                      index,
-                      dest.pdfGroup,
-                      Number(dest.pdfIndex),
-                    );
-                }}
+                aria-pressed={selectedId === page.id}
+                aria-label={i + 1 + "ページ目"}
+                onClick={() => selectPage(page.id)}
               >
-                ⠿
+                {page.thumbnail && (
+                  <img
+                    alt=""
+                    draggable={false}
+                    src={page.thumbnail}
+                    style={{
+                      transform:
+                        "rotate(" +
+                        page.rotation +
+                        "deg) scale(" +
+                        (page.rotation % 180 ? 0.77 : 1) +
+                        ")",
+                    }}
+                  />
+                )}
               </button>
-              {showRightIndicator && (
-                <div className="absolute -right-[5px] top-1 bottom-1 w-[3px] rounded-full bg-green-500" />
-              )}
+              <div className="sheet-meta">
+                <span>{i + 1}</span>
+                <button
+                  aria-label={i + 1 + "ページ目を移動"}
+                  className="page-grip"
+                  onPointerDown={(e) => dragPdf(e, group.id, i, onPageMove)}
+                  onKeyDown={(e) => {
+                    const step = ["ArrowUp", "ArrowLeft"].includes(e.key)
+                      ? -1
+                      : ["ArrowDown", "ArrowRight"].includes(e.key)
+                        ? 1
+                        : 0;
+                    if (step && i + step >= 0 && i + step < pages.length) {
+                      e.preventDefault();
+                      onPageMove(group.id, i, group.id, i + step);
+                    }
+                  }}
+                >
+                  <GripHorizontal size={20} />
+                </button>
+                <small>{page.rotation ? page.rotation + "°" : ""}</small>
+              </div>
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
 
-      {/* Download + Share buttons */}
       <div className="mt-3 result-row">
         <Result
           source={async () => [
@@ -575,54 +380,18 @@ function PdfGroupBlock({
           disabled={exporting || pages.length === 0}
         />
       </div>
-
-      {/* Delete group confirmation modal */}
-      {confirmDeleteGroupId !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="mx-4 w-full max-w-sm rounded-2xl bg-white p-6 shadow-lg">
-            <h3 className="text-base font-semibold text-gray-800">PDFを削除</h3>
-            <p className="mt-2 text-sm text-gray-600">
-              このPDFには1ページしかありません。
-            </p>
-            <p className="mt-1 text-sm text-gray-600">
-              このページを削除すると、このPDF自体が編集画面から削除されます。
-            </p>
-            <div className="mt-5 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteGroupId(null)}
-                className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
-              >
-                キャンセル
-              </button>
-              <button
-                type="button"
-                onClick={confirmDeleteGroup}
-                className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-100"
-              >
-                PDFを削除
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
-
 /* ── Main component ── */
 
 export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
   const api = useContext(Transfer)!;
   const [groups, setGroups] = useState<PdfDocGroup[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const { notify: setError } = useFeedback();
   const [downloadingAll, setDownloadingAll] = useState(false);
   const [downloadingAllPdfs, setDownloadingAllPdfs] = useState(false);
-  const [pageDragSource, setPageDragSource] = useState<PageDragSource | null>(
-    null,
-  );
-
   const fileInputRef = useRef<HTMLInputElement>(null);
   const totalPages = groups.reduce((sum, g) => sum + g.pages.length, 0);
   const hasMultiple = groups.length > 1;
@@ -703,14 +472,6 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
   }
 
   /* ── Page move between groups ── */
-
-  function handlePageDragStart(groupId: string, pageIndex: number) {
-    setPageDragSource({ groupId, pageIndex });
-  }
-
-  function handlePageDragEnd() {
-    setPageDragSource(null);
-  }
 
   function handlePageMove(
     sourceGroupId: string,
@@ -820,7 +581,8 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
   /* ── Render ── */
 
   return (
-    <section className="mx-auto w-full max-w-4xl px-4 py-6">
+    <section className="board pdf-panel">
+      <h2>PDF編集</h2>
       <input
         ref={fileInputRef}
         type="file"
@@ -845,7 +607,7 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
             loading ? "pointer-events-none opacity-60" : ""
           }`}
         >
-          <FileInputIcon className="h-12 w-12" />
+          <Files size={42} strokeWidth={1.5} />
           <span className="mt-3 text-sm">
             {loading ? "PDFを読み込んでいます…" : "PDF・画像を選択"}
           </span>
@@ -856,10 +618,10 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
       ) : (
         <>
           {/* Global header */}
-          <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="line">
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-gray-700">
-                {totalPages}ページ ・ {groups.length}つのPDF
+                全{totalPages}ページ · PDF {groups.length}件
               </div>
             </div>
             <div className="flex gap-2">
@@ -869,7 +631,7 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
                 disabled={loading}
                 className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-40"
               >
-                ＋ PDF・画像を追加
+                ＋ 追加
               </button>
             </div>
           </div>
@@ -883,14 +645,11 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
                 groupIndex={i}
                 totalGroups={groups.length}
 
-                pageDragSource={pageDragSource}
-                onPageDragStart={handlePageDragStart}
-                onPageDragEnd={handlePageDragEnd}
                 onPageMove={handlePageMove}
                 onSplit={handleSplit}
                 onDelete={handleDeleteGroup}
                 onUpdatePages={handleUpdatePages}
-                error={error}
+
                 setError={setError}
               />
             ))}
@@ -918,12 +677,6 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
             </div>
           )}
         </>
-      )}
-
-      {error && (
-        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
-          {error}
-        </p>
       )}
     </section>
   );

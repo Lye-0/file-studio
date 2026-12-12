@@ -409,7 +409,7 @@ body {
 }
 .zoom-window {
   overflow: auto;
-  background: #17231f;
+  background: #121822;
   border-radius: 14px;
   max-height: 65dvh;
   padding: 24px;
@@ -1024,37 +1024,37 @@ body:has(.camera[open]) {
 }
 html[data-theme="dark"] {
   color-scheme: dark;
-  --background: #101715;
-  --foreground: #e3ede8;
+  --background: #0e1118;
+  --foreground: #e8edf6;
 }
 [data-theme="dark"] body {
-  background: #101715;
-  color: #e3ede8;
+  background: #0e1118;
+  color: #e8edf6;
 }
 [data-theme="dark"] .studio {
-  --line: #354841;
-  --green: #087651;
-  --muted: #b6c8bf;
-  --panel: #19231f;
-  --sub: #222f29;
-  --accent: #83ebba;
-  --color-white: #19231f;
-  --color-gray-50: #222f29;
-  --color-gray-100: #2c3934;
-  --color-gray-200: #354841;
-  --color-gray-300: #556960;
-  --color-gray-400: #b6c8bf;
-  --color-gray-500: #b6c8bf;
-  --color-gray-600: #c9dbd1;
-  --color-gray-700: #deede5;
-  --color-green-50: #103c30;
-  --color-green-100: #234d3c;
-  --color-green-200: #357457;
-  --color-green-700: #83ebba;
+  --line: #343e50;
+  --green: #2861bf;
+  --muted: #acb8ca;
+  --panel: #171c26;
+  --sub: #202735;
+  --accent: #91dbff;
+  --color-white: #171c26;
+  --color-gray-50: #202735;
+  --color-gray-100: #2a3343;
+  --color-gray-200: #343e50;
+  --color-gray-300: #516078;
+  --color-gray-400: #acb8ca;
+  --color-gray-500: #acb8ca;
+  --color-gray-600: #c7d0df;
+  --color-gray-700: #dfe9f8;
+  --color-green-50: #23374a;
+  --color-green-100: #253648;
+  --color-green-200: #426480;
+  --color-green-700: #91dbff;
 }
 [data-theme="dark"] .studio :is(header, aside, .board, .actions, .drag-copy) {
   background: var(--panel);
-  color: #e3ede8;
+  color: #e8edf6;
 }
 [data-theme="dark"]
   .studio
@@ -1072,7 +1072,7 @@ html[data-theme="dark"] {
   .board
   input:not([type="range"], [type="checkbox"], [type="file"]) {
   background: var(--sub);
-  color: #dcece4;
+  color: #dee5ef;
   border-color: var(--line);
 }
 [data-theme="dark"] .studio :is(.grip, nav button, .text-gray-400) {
@@ -1088,7 +1088,7 @@ html[data-theme="dark"] {
     .return-target
   ) {
   color: var(--accent);
-  background: #103c30;
+  background: #23374a;
 }
 [data-theme="dark"] .studio :is(.link, .thumb) {
   color: var(--accent);
@@ -1098,9 +1098,9 @@ html[data-theme="dark"] {
 }
 [data-theme="dark"] .studio .drop-area {
   background:
-    radial-gradient(#334d40 0.9px, transparent 1px) 0 0/18px 18px,
-    #14241e;
-  border-color: #507563;
+    radial-gradient(#29374a 0.9px, transparent 1px) 0 0/18px 18px,
+    #121824;
+  border-color: #415573;
 }
 [data-theme="dark"] .studio .drop-area strong {
   color: #ecf8f1;
@@ -1111,7 +1111,7 @@ html[data-theme="dark"] {
 [data-theme="dark"]
   .studio
   :is(.tool, nav button, .entry, .empty-shelf, .tools button):hover {
-  background-color: #2a4036;
+  background-color: #293446;
 }
 [data-theme="dark"]
   .studio
@@ -1123,17 +1123,17 @@ html[data-theme="dark"] {
     .pdf-toolbar
   ) {
   background: var(--sub) !important;
-  color: #dcece4 !important;
+  color: #dee5ef !important;
   border-color: var(--line) !important;
 }
 [data-theme="dark"] .studio .pdf-btn-delete {
   color: #ffaaa4 !important;
 }
 [data-theme="dark"] .studio .bg-green-600 {
-  background: #087651;
+  background: #2861bf;
 }
 [data-theme="dark"] .studio .bg-green-600:hover {
-  background: #07563d;
+  background: #204e9e;
 }
 
 .studio .drag-copy[data-page] {

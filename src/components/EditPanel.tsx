@@ -1,4 +1,5 @@
 "use client";
+import { useFeedback } from "./Feedback";
 import { useImperativeHandle, useContext, type Ref } from "react";
 import { Result, Transfer, type Receiver } from "./Transfer";
 import { asFile } from "@/lib/workspace";
@@ -146,7 +147,7 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
   const [flipY, setFlipY] = useState(false);
   const [quality, setQuality] = useState(100);
 
-  const [error, setError] = useState("");
+  const { ask, notify: setError } = useFeedback();
 
   const sourceUrlRef = useRef<string | null>(null);
   const editedUrlRef = useRef<string | null>(null);
@@ -490,14 +491,16 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
 
   const [queue, setQueue] = useState<File[]>([]);
   useImperativeHandle(ref, () => ({
-    open(files) {
+    async open(files) {
       if (
         file &&
-        !confirm(
-          "現在の画像編集を終了して開きますか？ 未保存の設定はリセットされます。",
-        )
+        !(await ask({
+          title: "別の画像に切り替えますか？",
+          description: "いまの画像に加えた未保存の変更は失われます。",
+          action: "切り替える",
+        }))
       )
-        throw Error("画像の変更をキャンセルしました");
+        throw new DOMException("変更をキャンセル", "AbortError");
       setQueue(files);
       handleFile(files[0]);
     },
@@ -685,9 +688,16 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
           編集する画像{" "}
           <select
             value={queue.indexOf(file!)}
-            onChange={(e) => {
-              if (confirm("現在の設定をリセットして画像を変更しますか？"))
-                handleFile(queue[Number(e.target.value)]);
+            onChange={async (e) => {
+              const next = queue[Number(e.target.value)];
+              if (
+                await ask({
+                  title: "画像を切り替えますか？",
+                  description: "現在の編集設定はリセットされます。",
+                  action: "切り替える",
+                })
+              )
+                handleFile(next);
             }}
           >
             {queue.map((f, i) => (
@@ -1024,12 +1034,7 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
           プレビュー更新中…
         </div>
       )}
-      {error && (
-        <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
-          {error}
-        </p>
-      )}
-      {finalGenerating && !editedSize && !error && (
+      {finalGenerating && !editedSize && (
         <span className="sr-only">出力ファイルを準備中</span>
       )}
     </section>

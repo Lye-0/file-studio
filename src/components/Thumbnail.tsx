@@ -14,7 +14,7 @@ async function preview(file: File) {
       const page = await (await task.promise).getPage(1);
       const { width, height } = page.getViewport({ scale: 1 });
       const viewport = page.getViewport({
-        scale: 128 / Math.max(width, height),
+        scale: 320 / Math.max(width, height),
       });
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
@@ -37,7 +37,7 @@ async function preview(file: File) {
       }
       const scale = Math.min(
         1,
-        128 / Math.max(img.naturalWidth, img.naturalHeight),
+        320 / Math.max(img.naturalWidth, img.naturalHeight),
       );
       canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));

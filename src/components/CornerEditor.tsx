@@ -1,3 +1,4 @@
+import Range from "./Range";
 import { useEffect, useRef, useState } from "react";
 import { clamp, valid, type Quad } from "@/lib/scanner/geometry";
 
@@ -36,6 +37,7 @@ export default function CornerEditor({
   onChange: (q: Quad) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const [aspect, ratio] = useState(1);
   const [zoom, setZoom] = useState(1);
   const surface = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState(-1);
@@ -75,15 +77,25 @@ export default function CornerEditor({
   const p = points[drag];
   return (
     <>
-      <div className="zoom-window" ref={surface} data-zoom={zoom}>
+      <div
+        className="zoom-window"
+        ref={surface}
+        data-zoom={zoom}
+        style={{ aspectRatio: aspect }}
+      >
         <div style={{ width: zoom * 100 + "%" }}>
           <div
             className="photo"
             ref={box}
-            style={{ width: zoom > 1 ? "100%" : undefined }}
+            style={{ width: "min(100%, " + 54 * aspect * zoom + "svh)" }}
           >
             <img
-              style={zoom > 1 ? { width: "100%", maxHeight: "none" } : {}}
+              style={{ width: "100%", maxHeight: "none" }}
+              onLoad={(e) =>
+                ratio(
+                  e.currentTarget.naturalWidth / e.currentTarget.naturalHeight,
+                )
+              }
               alt="切り取り範囲"
               draggable={false}
               src={url}
@@ -158,17 +170,13 @@ export default function CornerEditor({
           </div>
         </div>
       </div>
-      <label>
-        拡大{" "}
-        <input
-          type="range"
-          min="1"
-          max="3"
-          step=".1"
-          value={zoom}
-          onChange={(e) => setZoom(+e.target.value)}
-        />
-      </label>
+      <Range
+        label="拡大"
+        value={Math.round(zoom * 100)}
+        min={100}
+        max={300}
+        onChange={(v) => setZoom(v / 100)}
+      />
     </>
   );
 }

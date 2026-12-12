@@ -112,7 +112,7 @@ export async function pdfImages(
       : Array.from({ length: pdf.numPages }, (_, i) => i + 1);
     if (pages.some((n) => !Number.isInteger(n) || n < 1 || n > pdf.numPages))
       throw Error(
-        "ページ番号は1〜" + pdf.numPages + "をカンマで区切ってください",
+        "選んだページが見つかりません。ページを選び直してください。",
       );
     const files: File[] = [];
     for (const n of new Set(pages)) {

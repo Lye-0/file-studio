@@ -45,6 +45,7 @@ export function fileDrag(
     goal = "",
     to = from,
     animation = 0;
+  let hovered: HTMLElement | null = null;
   function draw() {
     const inside =
       start &&
@@ -82,10 +83,29 @@ export function fileDrag(
     });
     const left = x - (rect ? e.clientX - rect.left : -8),
       top = y - (rect ? e.clientY - rect.top : -8);
-    ghost.style.transform = "translate3d(" + left + "px," + top + "px,0)";
+
     const hit = document
       .elementFromPoint(x, y)
       ?.closest<HTMLElement>("[data-drop]");
+    const nav = hit?.closest("nav");
+    const dx = nav
+      ? Math.max(
+          8,
+          Math.min(
+            innerWidth - ghost.offsetWidth - 8,
+            x - ghost.offsetWidth / 2,
+          ),
+        )
+      : left;
+    const dy = nav ? nav.getBoundingClientRect().bottom + 48 : top;
+    ghost.style.transform = "translate3d(" + dx + "px," + dy + "px,0)";
+
+    if (hovered !== hit) {
+      hovered?.removeAttribute("data-receive");
+      hovered = hit ?? null;
+      if (hovered && (!row || hovered.dataset.drop !== "shelf"))
+        hovered.dataset.receive = "true";
+    }
     goal = inside ? "" : (hit?.dataset.drop ?? "");
     animation = requestAnimationFrame(draw);
   }
@@ -96,6 +116,8 @@ export function fileDrag(
     if (ghost.isConnected || Math.hypot(x - e.clientX, y - e.clientY) < 5)
       return;
     document.body.classList.add("dragging-file");
+    if (row?.classList.contains("entry"))
+      document.body.classList.add("dragging-entry");
     document.querySelector(".studio")!.append(ghost);
     if (row) row.style.visibility = "hidden";
     draw();
@@ -110,8 +132,9 @@ export function fileDrag(
       draw();
     }
     cancelAnimationFrame(animation);
+    hovered?.removeAttribute("data-receive");
     ghost.remove();
-    document.body.classList.remove("dragging-file");
+    document.body.classList.remove("dragging-file", "dragging-entry");
     if (row) row.style.visibility = "";
     entries.forEach((n) => (n.style.translate = ""));
     el.removeEventListener("pointermove", move);

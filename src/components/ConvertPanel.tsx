@@ -1,4 +1,7 @@
 "use client";
+import { useFeedback } from "./Feedback";
+import ArrowProgress from "./ArrowProgress";
+import { formatBytes } from "@/lib/utils/formatBytes";
 import Thumbnail from "./Thumbnail";
 import {
   useContext,
@@ -8,7 +11,12 @@ import {
   type Ref,
 } from "react";
 import {
-  ArrowRight,
+  FileOutput,
+  LoaderCircle,
+  GripVertical,
+  ChevronDown,
+  Layers,
+  CircleAlert,
   Download,
   Plus,
   UploadCloud,
@@ -35,6 +43,7 @@ type Job = {
 };
 export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
   const [jobs, set] = useState<Job[]>([]);
+  const { ask, notify } = useFeedback();
   const api = useContext(Transfer)!;
   const picker = useRef<HTMLInputElement>(null);
   const [busy, start] = useState(false);
@@ -80,10 +89,14 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
           results.push(...output);
           update(file, { output, progress: 100 });
         } catch (e) {
+          notify(message(e));
           update(file, { error: message(e), progress: undefined });
         }
       }
-      if (results.length) api.add(results);
+      if (results.length) {
+        api.add(results);
+        notify(results.length + "件の変換結果をファイルに追加しました");
+      }
     } finally {
       start(false);
     }
@@ -167,59 +180,107 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
               </select>
             </label>
           )}
-          {jobs.map(({ file, target, range, error, output, progress }, i) => (
-            <div key={i} className="job">
-              <div className="line">
-                <Thumbnail file={file} />
-                <b title={file.name}>{file.name}</b>
-                <ArrowRight size={16} />
-                <select
-                  disabled={busy}
-                  aria-label={file.name + " 出力形式"}
-                  value={target}
-                  onChange={(e) =>
-                    update(file, {
-                      target: e.target.value,
-                      output: undefined,
-                      error: "",
-                      progress: undefined,
-                    })
-                  }
-                >
-                  {formats(file).map((t) => (
-                    <option value={t} key={t}>
-                      {t.toUpperCase()}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  disabled={busy}
-                  aria-label="変換一覧から外す"
-                  onClick={() => set(jobs.filter((j) => j.file !== file))}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              {getExt(file.name) === "pdf" && (
-                <label>
-                  ページ{" "}
-                  <input
+
+          {jobs.map(({ file, target, range, error, output, progress }, i) => {
+            const running = progress !== undefined && !output && !error;
+            const isPdf = getExt(file.name) === "pdf";
+            return (
+              <div className="job conversion" key={i}>
+                <div className="line">
+                  <b title={file.name}>{file.name}</b>
+                  <small>{formatBytes(file.size)}</small>
+                  <button
+                    aria-label="変換一覧から外す"
                     disabled={busy}
-                    value={range}
-                    placeholder="すべて（例 1,3）"
-                    onChange={(e) =>
-                      update(file, {
-                        range: e.target.value,
-                        output: undefined,
-                        progress: undefined,
-                      })
-                    }
-                  />
-                </label>
-              )}
-              {error && (
-                <p role="alert">
-                  {error}{" "}
+                    onClick={() => set(jobs.filter((j) => j.file !== file))}
+                  >
+                    <X size={17} />
+                  </button>
+                </div>
+                <div className="flow">
+                  <div className="source-preview">
+                    <Thumbnail file={file} />
+                    <span>{getExt(file.name).toUpperCase()}</span>
+                  </div>
+                  <div className="flow-control">
+                    <label>
+                      <select
+                        aria-label={file.name + " 出力形式"}
+                        disabled={busy}
+                        value={target}
+                        onChange={(e) =>
+                          update(file, {
+                            target: e.target.value,
+                            output: undefined,
+                            error: "",
+                            progress: undefined,
+                          })
+                        }
+                      >
+                        {formats(file).map((t) => (
+                          <option value={t} key={t}>
+                            {t.toUpperCase()}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={15} />
+                    </label>
+                    <ArrowProgress
+                      active={running}
+                      progress={output ? 100 : (progress ?? 0)}
+                    />
+                  </div>
+                  {output?.length ? (
+                    <div className="target-preview">
+                      <Thumbnail file={output[0]} />
+                      <span>{target.toUpperCase()}</span>
+                    </div>
+                  ) : (
+                    <div className="target-empty" data-running={running}>
+                      {running ? (
+                        <LoaderCircle className="turn" />
+                      ) : error ? (
+                        <CircleAlert />
+                      ) : (
+                        <FileOutput />
+                      )}
+                      <small>
+                        {running ? "変換中" : error ? "変換失敗" : "変換待ち"}
+                      </small>
+                    </div>
+                  )}
+                </div>
+                {isPdf && (
+                  <button
+                    className="page-choice"
+                    disabled={busy}
+                    onClick={async () => {
+                      const value = await ask({
+                        title: "変換するページを選択",
+                        action: "決定",
+                        pdf: file,
+                        range,
+                      });
+                      if (value !== null && value !== range)
+                        update(file, {
+                          range: value,
+                          output: undefined,
+                          progress: undefined,
+                          error: "",
+                        });
+                    }}
+                  >
+                    <Layers size={16} />
+                    ページを選択
+                    <span>
+                      {range
+                        ? range.split(",").length + "ページ選択中"
+                        : "すべて"}
+                    </span>
+                    <ChevronDown size={16} />
+                  </button>
+                )}
+                {error && (
                   <button
                     className="link"
                     disabled={busy}
@@ -227,37 +288,38 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
                   >
                     再試行
                   </button>
-                </p>
-              )}
-              {progress !== undefined && !output && (
-                <progress value={progress} max={100} />
-              )}
-              {output?.map((f) => (
-                <div key={f.name} className="line">
-                  <button
-                    className="grip"
-                    aria-label={f.name + " をドラッグして開く"}
-                    onPointerDown={(e) => api.drag(e, async () => [f], f.name)}
-                    onClick={(e) => {
-                      if (!e.detail) api.add([f]);
-                    }}
-                  >
-                    ⠿
-                  </button>
-                  <Thumbnail file={f} />
-                  <b title={f.name}>{f.name}</b>
-                  <button
-                    className="tool"
-                    onClick={() => downloadBlob(f, f.name)}
-                  >
-                    <Download size={17} />
-                    保存
-                  </button>
-                </div>
-              ))}
-            </div>
-          ))}
-          <div className="inline-tools">
+                )}
+                {output?.map((f) => (
+                  <div key={f.name} className="line output-line">
+                    <button
+                      className="grip"
+                      aria-label={f.name + " をドラッグして開く"}
+                      onPointerDown={(e) =>
+                        api.drag(e, async () => [f], f.name)
+                      }
+                      onClick={(e) => {
+                        if (!e.detail) api.add([f]);
+                      }}
+                    >
+                      <GripVertical size={19} />
+                    </button>
+                    {output.length > 1 && <Thumbnail file={f} />}
+                    <b title={f.name}>{f.name}</b>
+                    <small>{formatBytes(f.size)}</small>
+                    <button
+                      className="tool"
+                      aria-label={f.name + " を保存"}
+                      onClick={() => downloadBlob(f, f.name)}
+                    >
+                      <Download size={17} />
+                      保存
+                    </button>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+          <div className="inline-tools conversion-actions">
             {busy ? (
               <button className="tool" onClick={() => (stop.current = true)}>
                 現在の処理後に中止
@@ -294,9 +356,6 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
               </>
             )}
           </div>
-          {results.length > 0 && (
-            <small>変換結果をファイル一覧に追加しました</small>
-          )}
         </>
       )}
     </section>

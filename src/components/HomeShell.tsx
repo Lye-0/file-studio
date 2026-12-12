@@ -13,7 +13,6 @@ import {
   Archive,
   Pencil,
   Layers,
-  X,
   Share2,
 } from "lucide-react";
 import Thumbnail from "./Thumbnail";
@@ -37,6 +36,7 @@ import { getExt } from "@/lib/formats";
 import { downloadBlob } from "@/lib/utils/download";
 import { formatBytes } from "@/lib/utils/formatBytes";
 
+import { FeedbackProvider, useFeedback } from "./Feedback";
 import { fileDrag } from "./fileDrag";
 function ThemeToggle() {
   const [dark, setDark] = useState(false);
@@ -69,10 +69,17 @@ function ThemeToggle() {
   );
 }
 export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
+  return (
+    <FeedbackProvider>
+      <Workspace initialTab={initialTab} />
+    </FeedbackProvider>
+  );
+}
+function Workspace({ initialTab }: { initialTab: AppTab }) {
   const [tab, set] = useState(initialTab);
   const [files, store] = useState<File[]>([]);
   const [selected, select] = useState<File[]>([]);
-  const [info, note] = useState("");
+  const { ask, notify: note } = useFeedback();
   const [busy, wait] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const convert = useRef<Receiver>(null),
@@ -131,6 +138,7 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
     try {
       await fn();
     } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return;
       note(message(e));
     } finally {
       wait(false);
@@ -142,9 +150,12 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
       if (!batch.length) return;
       if (
         batch.reduce((n, f) => n + f.size, 0) > 150 * 1024 * 1024 &&
-        !confirm(
-          "合計150MBを超えています。端末のメモリが不足する場合があります。続行しますか？",
-        )
+        !(await ask({
+          title: "大きなファイルを開きますか？",
+          description:
+            "合計150MBを超えています。端末のメモリが不足する場合があります。",
+          action: "開く",
+        }))
       )
         return;
       if (
@@ -174,10 +185,11 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
             input.push(f);
             continue;
           }
-          const range = prompt(
-            f.name + " のページ番号（例 1,3 ／ 空欄ですべて）",
-            "",
-          );
+          const range = await ask({
+            pdf: f,
+            title: "画像にするページを選択",
+            action: id === "edit" ? "画像編集で開く" : "スキャンで開く",
+          });
           if (range === null) return;
           input.push(...(await pdfImages(f, "png", range)));
         }
@@ -209,8 +221,13 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
   }
   const one = active[0];
 
-  function rename() {
-    const name = prompt("ファイル名（拡張子を除く）", stem(one.name))?.trim();
+  async function rename() {
+    const name = await ask({
+      title: "ファイル名を変更",
+      action: "変更する",
+      name: stem(one.name),
+      extension: getExt(one.name),
+    });
     if (!name || /[\\/:*?"<>|]/.test(name)) return;
     const next = asFile(one, name + "." + getExt(one.name));
     store(files.map((f) => (f === one ? next : f)));
@@ -430,7 +447,20 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
                           {share && (
                             <button
                               onClick={() =>
-                                run(() => navigator.share({ files: active }))
+                                run(async () => {
+                                  try {
+                                    await navigator.share({ files: active });
+                                  } catch (e) {
+                                    if (
+                                      e instanceof Error &&
+                                      e.name === "AbortError"
+                                    )
+                                      return;
+                                    throw Error(
+                                      "共有できませんでした。ファイルを保存してからお試しください。",
+                                    );
+                                  }
+                                })
                               }
                             >
                               <Share2 />
@@ -439,12 +469,17 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
                           )}
                           <button
                             className="danger"
-                            onClick={() => {
+                            onClick={async () => {
                               if (
-                                confirm(
-                                  active.length +
-                                    "件をファイル一覧から外しますか？",
-                                )
+                                await ask({
+                                  title:
+                                    active.length +
+                                    "件を一覧から削除しますか？",
+                                  description:
+                                    "端末に保存した元ファイルは残ります。",
+                                  action: "削除する",
+                                  destructive: true,
+                                })
                               ) {
                                 store(files.filter((f) => !active.includes(f)));
                                 select([]);
@@ -463,15 +498,9 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
             )}
           </aside>
           <article className={over ? "hovering" : ""}>
-            {info && (
-              <div role="status" className="notice">
-                {info}
-                <button aria-label="閉じる" onClick={() => note("")}>
-                  <X size={17} />
-                </button>
-              </div>
+            {busy && (
+              <div className="loading-edge" role="status" aria-label="準備中" />
             )}
-            {busy && <p role="status">準備中…</p>}
             <div hidden={tab !== "convert"} data-drop="convert">
               <ConvertPanel ref={convert} />
             </div>

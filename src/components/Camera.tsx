@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { SlidersHorizontal, SwitchCamera, X } from "lucide-react";
 import { canvasBlob, asFile, message } from "@/lib/workspace";
 import { frame, type Quad } from "@/lib/scanner/geometry";
-import { shutter } from "@/lib/scanner/shutter";
+import { useFeedback } from "./Feedback";
+import { prepareShutter, shutter } from "@/lib/scanner/shutter";
 import { Outline } from "./CornerEditor";
 
 export function pixels(source: HTMLVideoElement | HTMLImageElement, max = 560) {
@@ -75,21 +76,33 @@ export default function Camera({
   sound: boolean;
   toggle: () => void;
 }) {
+  const { notify } = useFeedback();
   const [settings, options] = useState(false);
 
   const [audioError, setAudioError] = useState("");
   function playSound() {
     setAudioError("");
-    void shutter().catch(() =>
-      setAudioError(
-        "撮影音を再生できません。ブラウザの音声設定をご確認ください。",
-      ),
+    return shutter().then(
+      () => true,
+      () => {
+        setAudioError(
+          "撮影音を再生できません。端末のメディア音量もご確認ください。",
+        );
+        return false;
+      },
     );
   }
   const modal = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = modal.current!;
+    el.setAttribute("autofocus", "");
     el.showModal();
+    el.focus({ preventScroll: true });
+    try {
+      prepareShutter();
+    } catch {
+      /* Try again on tap. */
+    }
     return () => el.close();
   }, []);
   const [ratio, setRatio] = useState(0);
@@ -136,9 +149,22 @@ export default function Camera({
         const caps = stream.getVideoTracks()[0].getCapabilities?.() as
           { torch?: boolean } | undefined;
         light(caps?.torch ? false : null);
-        setReady(true);
+        if (el.requestVideoFrameCallback)
+          await new Promise<void>((resolve) => {
+            const timer = window.setTimeout(resolve, 600);
+            el.requestVideoFrameCallback(() => {
+              clearTimeout(timer);
+              resolve();
+            });
+          });
+        if (!cancelled) setReady(true);
       } catch (e) {
-        if (!cancelled) fail(message(e) + " カメラの権限をご確認ください。");
+        if (!cancelled)
+          fail(
+            e instanceof DOMException
+              ? "カメラを起動できません。アクセス許可や他のアプリでの使用状況をご確認ください。"
+              : message(e),
+          );
       }
     }
     void connect();
@@ -152,7 +178,7 @@ export default function Camera({
     };
   }, [front, close]);
   useEffect(() => {
-    if (!auto || !ready) return;
+    if (!auto || !ready || taking) return;
     let cancelled = false,
       pending = false,
       last: Quad | null = null;
@@ -184,17 +210,19 @@ export default function Camera({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [ready, auto, detect, fit, ratio, setAuto]);
+  }, [ready, auto, detect, fit, ratio, setAuto, taking]);
   async function shoot() {
     take(true);
     try {
-      if (sound) playSound();
+      const click = sound ? playSound() : undefined;
       const canvas = pixels(video.current!, 4096);
       const file = asFile(
         await canvasBlob(canvas, "image/jpeg", 0.97),
         "scan-" + Date.now() + ".jpg",
       );
-      capture(file, points ?? frame());
+      if ((await click) === false)
+        notify("撮影しましたが、撮影音を再生できませんでした。");
+      if (modal.current?.open) capture(file, points ?? frame());
     } catch (e) {
       fail(message(e));
       take(false);
@@ -214,6 +242,7 @@ export default function Camera({
     >
       <div
         className="viewfinder"
+        data-taking={taking}
         style={
           fit && ratio
             ? {
@@ -233,6 +262,7 @@ export default function Camera({
             const v = e.currentTarget;
             if (v.videoHeight) setRatio(v.videoWidth / v.videoHeight);
           }}
+          style={{ opacity: ready ? 1 : 0 }}
           ref={video}
           muted
           playsInline
@@ -250,8 +280,9 @@ export default function Camera({
           </>
         )}
       </div>
+      {!ready && !error && <span className="camera-wait">カメラを準備中…</span>}
       <div className="cam-bar">
-        <button autoFocus aria-label="閉じる" onClick={close}>
+        <button aria-label="閉じる" onClick={close}>
           <X size={20} />
         </button>
         <button
@@ -311,7 +342,7 @@ export default function Camera({
             />
           </label>
           <label>
-            画角全体を表示
+            写る範囲を広げる
             <input
               type="checkbox"
               role="switch"
@@ -322,6 +353,11 @@ export default function Camera({
               }}
             />
           </label>
+          <small className="fit-help">
+            {fit
+              ? "映像の端まで撮影します。上下または左右に余白ができます。"
+              : "画面に合わせて映像の端を切り取ります。"}
+          </small>
           <button
             onClick={() => {
               options(false);
@@ -336,7 +372,20 @@ export default function Camera({
           </button>
         </div>
       )}
-      {(error || audioError) && <p role="alert">{error || audioError}</p>}
+      {(error || audioError) && (
+        <p role="alert">
+          {error || audioError}
+          <button
+            aria-label="通知を閉じる"
+            onClick={() => {
+              fail("");
+              setAudioError("");
+            }}
+          >
+            <X size={16} />
+          </button>
+        </p>
+      )}
       <button
         aria-label="撮影"
         className="shutter"
