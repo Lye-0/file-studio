@@ -411,10 +411,9 @@ test("PDF pages, dialogs, drop target and slider geometry", async ({
   await page.locator(".entry .file").click();
   await expect(page.locator("#preview-name")).toHaveText("sample.pdf");
   await page.getByLabel("次のページ").click();
-  await expect(page.locator(".file-preview img")).toHaveAttribute(
-    "alt",
-    "2ページ目",
-  );
+  await expect(
+    page.locator(".file-preview .preview-media img"),
+  ).toHaveAttribute("alt", "2ページ目");
   await page.screenshot({ path: "test-results/preview.png" });
   await page.locator(".file-preview").getByLabel("拡大").click();
   expect(
@@ -542,7 +541,7 @@ test("split then drag a page to another PDF", async ({ page }) => {
   await expect(page.locator(".entry")).toHaveCount(1);
   await page.locator(".entry .grip").click();
   await page.locator(".entry .file").click();
-  await expect(page.locator(".file-preview img")).toBeVisible();
+  await expect(page.locator(".file-preview .preview-media img")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".pdf-grid")).toHaveCount(2);
   await page
@@ -789,4 +788,68 @@ test("visual intake with reduced motion and both themes", async ({ page }) => {
     if (tab === "pdf") await page.getByLabel("ダークモードに切替").click();
     await page.screenshot({ path: "test-results/intake-" + tab + ".png" });
   }
+});
+
+test("PDF preview jumps through a long thumbnail strip", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 794 });
+  await page.goto("/");
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 40; i++) doc.addPage().drawText("Page " + (i + 1));
+  await page
+    .locator("aside input")
+    .setInputFiles({
+      name: "資料.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(await doc.save()),
+    });
+  await page.locator(".entry .file").click();
+  const strip = page.locator(".pdf-filmstrip");
+  await expect(strip.locator("button")).toHaveCount(40);
+  await expect(strip.locator("img").first()).toHaveAttribute("src", /^data:/);
+  await expect(strip.locator("img").last()).not.toHaveAttribute(
+    "src",
+    /^data:/,
+  );
+  await strip.locator("button").nth(36).click();
+  await expect(page.locator(".preview-media img")).toHaveAttribute(
+    "alt",
+    "37ページ目",
+  );
+  await page.getByLabel("次のページ").click();
+  await expect(strip.locator("[aria-current=page]")).toHaveText("38");
+  await expect(strip.locator("[aria-current=page] img")).toHaveAttribute(
+    "src",
+    /^data:/,
+  );
+  await expect(page.locator(".preview-media img")).toHaveAttribute(
+    "alt",
+    "38ページ目",
+  );
+  await page.screenshot({ path: "test-results/long-pdf.png" });
+});
+test("scan settings clamp the viewport on close", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 650 });
+  await page.goto("/?tab=scan");
+  await page.locator(".scan input[type=file]").setInputFiles(await image(page));
+  await page.getByText("補正を確認").click();
+  await expect(page.locator(".corrected")).toBeVisible();
+  const settings = page.locator(".scan-settings .export-settings summary");
+  await settings.click();
+  await page.evaluate(() =>
+    window.scrollTo(0, document.documentElement.scrollHeight),
+  );
+  await settings.click();
+  await expect(page.locator(".scan .export-settings")).not.toHaveAttribute(
+    "open",
+    "",
+  );
+  expect(
+    await page.evaluate(
+      () =>
+        scrollY +
+        document.documentElement.clientHeight -
+        document.documentElement.scrollHeight,
+    ),
+  ).toBeLessThanOrEqual(1);
+  await expect(page.locator(".scan .download-main")).toBeInViewport();
 });

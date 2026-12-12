@@ -1,3 +1,4 @@
+import { closeAccordion } from "./accordion";
 import Intake from "./Intake";
 import {
   useCallback,
@@ -344,7 +345,9 @@ export default function Scanner({
               ))}
             </div>
             <details className="page-options">
-              <summary>{index + 1} ページ目の操作</summary>
+              <summary onClick={closeAccordion}>
+                {index + 1} ページ目の操作
+              </summary>
               <div className="inline-tools">
                 <button
                   onClick={() => {
@@ -417,7 +420,7 @@ export default function Scanner({
             )}
             <div className="scan-settings">
               <details className="adjust">
-                <summary>
+                <summary onClick={closeAccordion}>
                   切り取り・回転・色調整<small>{page.mode}</small>
                 </summary>
                 <div className="inline-tools">
@@ -526,7 +529,7 @@ export default function Scanner({
                 </div>
               </details>
               <details className="export-settings">
-                <summary>
+                <summary onClick={closeAccordion}>
                   保存設定<small>{ext.toUpperCase()}</small>
                 </summary>
                 <div className="inline-tools">

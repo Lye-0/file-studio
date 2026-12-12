@@ -369,7 +369,7 @@ body {
   overflow: auto;
   background: #121822;
   border-radius: 14px;
-  max-height: 65dvh;
+  max-height: 65svh;
   padding: 24px;
 }
 .photo,
@@ -382,7 +382,7 @@ body {
 .photo img,
 .corrected {
   display: block;
-  max-height: 58dvh;
+  max-height: 58svh;
   max-width: 100%;
   margin: auto;
 }

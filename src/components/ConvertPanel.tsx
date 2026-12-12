@@ -1,4 +1,5 @@
 "use client";
+import { closeAccordion } from "./accordion";
 import MorphX from "./MorphX";
 import Intake from "./Intake";
 import OutputActions from "./OutputActions";
@@ -306,7 +307,9 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
                       resultRow(output[0])
                     ) : (
                       <details>
-                        <summary>{output.length}件の変換結果</summary>
+                        <summary onClick={closeAccordion}>
+                          {output.length}件の変換結果
+                        </summary>
                         {output.map((f) => resultRow(f, true))}
                       </details>
                     )}

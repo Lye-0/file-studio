@@ -13,6 +13,7 @@ import { convertFile } from "@/lib/convert";
 import { formatBytes } from "@/lib/utils/formatBytes";
 import { getExt } from "@/lib/formats";
 import { downloadBlob } from "@/lib/utils/download";
+import PdfFilmstrip from "./PdfFilmstrip";
 import MorphX from "./MorphX";
 
 export default function FilePreview({
@@ -89,6 +90,7 @@ export default function FilePreview({
     };
   }, [pdf, index]);
   function go(i: number) {
+    if (i === index) return;
     setZoom(false);
     show("");
     fail(false);
@@ -115,6 +117,7 @@ export default function FilePreview({
         </button>
       </div>
 
+      {pdf && <PdfFilmstrip pdf={pdf} index={index} go={go} />}
       <div className="preview-media" data-zoom={zoom} data-audio={audio}>
         {failed ? (
           <p>このファイルはプレビューできません</p>
