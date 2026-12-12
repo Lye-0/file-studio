@@ -55,9 +55,9 @@ export async function shareFile(
   try {
     await navigator.share({ files: [file] });
     return { ok: true, cancelled: false };
-  } catch (err: any) {
+  } catch (err) {
     // ユーザーキャンセルは正常な操作
-    if (err?.name === "AbortError") {
+    if (err instanceof Error && err.name === "AbortError") {
       return { ok: false, cancelled: true };
     }
     console.error("Share failed:", err);

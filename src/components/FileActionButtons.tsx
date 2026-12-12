@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   canShareFile,
   isFileShareSupported,
@@ -63,55 +63,18 @@ export default function FileActionButtons({
   showProgress = false,
 }: FileActionButtonsProps) {
   const [shareSupported, setShareSupported] = useState(false);
-  const [fauxProgress, setFauxProgress] = useState(0);
-  const fauxRef = useRef<number | null>(null);
-  const complete = progress >= 1;
-  const isAvif = filename?.toLowerCase().endsWith(".avif") ?? false;
-  const progressPct = Math.max(0, Math.min(100, fauxProgress * 100));
-
+  const progressPct = Math.max(0, Math.min(100, progress * 100));
   useEffect(() => {
-    const blob = getShareBlob?.();
-    if (blob && filename) {
-      setShareSupported(canShareFile(blob, filename));
-      return;
-    }
-    setShareSupported(isFileShareSupported());
+    const timer = requestAnimationFrame(() => {
+      const blob = getShareBlob?.();
+      setShareSupported(
+        blob && filename
+          ? canShareFile(blob, filename)
+          : isFileShareSupported(),
+      );
+    });
+    return () => cancelAnimationFrame(timer);
   }, [getShareBlob, filename]);
-
-  useEffect(() => {
-    if (fauxRef.current !== null) {
-      clearInterval(fauxRef.current);
-      fauxRef.current = null;
-    }
-
-    if (!showProgress) {
-      setFauxProgress(0);
-      return;
-    }
-
-    if (complete) {
-      setFauxProgress(1);
-      return;
-    }
-
-    setFauxProgress(0);
-    const step = isAvif ? 0.015 : 0.03;
-
-    fauxRef.current = window.setInterval(() => {
-      setFauxProgress((p) => {
-        if (p < 0.9) return Math.min(0.9, p + step);
-        return p;
-      });
-    }, 100);
-
-    return () => {
-      if (fauxRef.current !== null) {
-        clearInterval(fauxRef.current);
-        fauxRef.current = null;
-      }
-    };
-  }, [showProgress, complete, isAvif]);
-
   async function handleShare() {
     try {
       if (onShare) {

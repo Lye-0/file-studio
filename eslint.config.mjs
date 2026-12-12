@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "public/ffmpeg/**",
     "public/vips/**",
+    "public/pdfjs/**",
+    "test-results/**",
   ]),
 ]);
 

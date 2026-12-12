@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./studio.css";
 
 export const metadata: Metadata = {
-  title: "ファイル形式変換",
-  description: "ブラウザ内でファイル形式を変換するシンプルなツール",
+  title: "ファイル工房",
+  description: "端末内でファイル変換、画像編集、PDF編集、書類スキャン。",
 };
 
 export default function RootLayout({

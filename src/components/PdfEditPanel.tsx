@@ -1,4 +1,7 @@
 "use client";
+import { useImperativeHandle, useContext, type Ref } from "react";
+import { Result, Transfer, type Receiver } from "./Transfer";
+import { asFile } from "@/lib/workspace";
 
 import { useEffect, useRef, useState } from "react";
 import JSZip from "jszip";
@@ -10,9 +13,10 @@ import { triggerDownload } from "@/lib/utils/download";
 
 /* ── Types ── */
 
+type PdfSource = import("pdfjs-dist").PDFDocumentProxy;
 interface PdfPageItem {
   id: string;
-  sourceDocId: string;
+  source: File;
   sourcePageIndex: number;
   rotation: number;
   thumbnail: string | null;
@@ -39,7 +43,11 @@ function docUid() {
   return `d${++nextId}_${Date.now()}`;
 }
 
-function getOutputFilename(group: PdfDocGroup, index: number, total: number): string {
+function getOutputFilename(
+  group: PdfDocGroup,
+  index: number,
+  total: number,
+): string {
   if (total <= 1) return group.name.replace(/\.pdf$/i, "") + "_edited.pdf";
   const base = group.name.replace(/\.pdf$/i, "");
   return `${base}_part${index + 1}.pdf`;
@@ -47,7 +55,11 @@ function getOutputFilename(group: PdfDocGroup, index: number, total: number): st
 
 /* ── Thumbnail generation ── */
 
-async function renderThumbnail(pdf: any, pageIndex: number, maxDim = 200): Promise<string> {
+async function renderThumbnail(
+  pdf: PdfSource,
+  pageIndex: number,
+  maxDim = 200,
+): Promise<string> {
   const page = await pdf.getPage(pageIndex + 1);
   const viewport = page.getViewport({ scale: 1 });
   const scale = maxDim / Math.max(viewport.width, viewport.height);
@@ -63,23 +75,43 @@ async function renderThumbnail(pdf: any, pageIndex: number, maxDim = 200): Promi
   return url;
 }
 
+async function readPages(source: File) {
+  const lib = await getPdfjs();
+  const task = lib.getDocument({ data: await source.arrayBuffer() });
+  try {
+    const pdf = await task.promise;
+    const pages: PdfPageItem[] = [];
+    for (let i = 0; i < pdf.numPages; i++) {
+      const thumbnail = await renderThumbnail(pdf, i);
+      pages.push({
+        id: uid(),
+        source,
+        sourcePageIndex: i,
+        rotation: 0,
+        thumbnail,
+      });
+    }
+    return pages;
+  } finally {
+    await task.destroy();
+  }
+}
+
 /* ── Generate PDF bytes from a group ── */
 
-async function generateGroupPdf(
-  group: PdfDocGroup,
-  pdfCache: Map<string, any>,
-): Promise<Uint8Array> {
+async function generateGroupPdf(group: PdfDocGroup): Promise<Uint8Array> {
   const out = await PDFDocument.create();
+  const docs = new Map<File, PDFDocument>();
   for (const p of group.pages) {
-    const srcPdf = pdfCache.get(p.sourceDocId);
-    if (!srcPdf) continue;
-    const srcBuf = await srcPdf.getData();
-    const srcDoc = await PDFDocument.load(srcBuf);
+    const srcDoc =
+      docs.get(p.source) ??
+      (await PDFDocument.load(await p.source.arrayBuffer()));
+    docs.set(p.source, srcDoc);
     const [copied] = await out.copyPages(srcDoc, [p.sourcePageIndex]);
     const page = out.addPage(copied);
-      if (p.rotation !== 0) {
-        page.setRotation(degrees(p.rotation));
-      }
+    if (p.rotation !== 0) {
+      page.setRotation(degrees((page.getRotation().angle + p.rotation) % 360));
+    }
   }
   return out.save();
 }
@@ -92,8 +124,7 @@ function PdfGroupBlock({
   group,
   groupIndex,
   totalGroups,
-  pdfCache,
-  thumbUrls,
+
   pageDragSource,
   onPageDragStart,
   onPageDragEnd,
@@ -101,14 +132,12 @@ function PdfGroupBlock({
   onSplit,
   onDelete,
   onUpdatePages,
-  error,
   setError,
 }: {
   group: PdfDocGroup;
   groupIndex: number;
   totalGroups: number;
-  pdfCache: Map<string, any>;
-  thumbUrls: Set<string>;
+
   pageDragSource: PageDragSource | null;
   onPageDragStart: (groupId: string, pageIndex: number) => void;
   onPageDragEnd: () => void;
@@ -124,9 +153,14 @@ function PdfGroupBlock({
   error: string;
   setError: (msg: string) => void;
 }) {
+  const api = useContext(Transfer)!;
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<string | null>(null);
-  const [dropIndicatorIndex, setDropIndicatorIndex] = useState<number | null>(null);
+  const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<
+    string | null
+  >(null);
+  const [dropIndicatorIndex, setDropIndicatorIndex] = useState<number | null>(
+    null,
+  );
   const [exporting, setExporting] = useState(false);
   const pdfBlobRef = useRef<Blob | null>(null);
 
@@ -248,23 +282,8 @@ function PdfGroupBlock({
       const f = (e.target as HTMLInputElement).files?.[0];
       if (!f) return;
       try {
-        const buf = await f.arrayBuffer();
-        const pdfjsLib = await getPdfjs();
-        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-        const docId = docUid();
-        pdfCache.set(docId, pdf);
-        const newPages: PdfPageItem[] = [];
-        for (let i = 0; i < pdf.numPages; i++) {
-          const thumbnail = await renderThumbnail(pdf, i);
-          thumbUrls.add(thumbnail);
-          newPages.push({
-            id: uid(),
-            sourceDocId: docId,
-            sourcePageIndex: i,
-            rotation: 0,
-            thumbnail,
-          });
-        }
+        const newPages = await readPages(f);
+        api.add([f]);
         onUpdatePages(group.id, [...pages, ...newPages]);
       } catch {
         setError("このPDFは現在編集できません");
@@ -292,7 +311,7 @@ function PdfGroupBlock({
 
   async function getGroupBlob(): Promise<Blob> {
     if (pdfBlobRef.current) return pdfBlobRef.current;
-    const bytes = await generateGroupPdf(group, pdfCache);
+    const bytes = await generateGroupPdf(group);
     const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
     pdfBlobRef.current = blob;
     return blob;
@@ -307,7 +326,9 @@ function PdfGroupBlock({
       const { ok, cancelled } = await shareFile(blob, filename);
       if (cancelled) return;
       if (!ok) {
-        setError("共有の準備ができました。もう一度共有ボタンを押してください。");
+        setError(
+          "共有の準備ができました。もう一度共有ボタンを押してください。",
+        );
         return;
       }
       setError("");
@@ -373,7 +394,9 @@ function PdfGroupBlock({
         </button>
         <button
           type="button"
-          disabled={selectedIndex < 0 || selectedIndex === 0 || pages.length < 2}
+          disabled={
+            selectedIndex < 0 || selectedIndex === 0 || pages.length < 2
+          }
           onClick={() => {
             if (selectedIndex > 0 && selectedIndex < pages.length) {
               onSplit(group.id, selectedIndex);
@@ -396,6 +419,28 @@ function PdfGroupBlock({
         </button>
       </div>
 
+      {selectedIndex >= 0 && (
+        <div className="inline-tools">
+          <button
+            className="tool"
+            disabled={selectedIndex === 0}
+            onClick={() =>
+              onPageMove(group.id, selectedIndex, group.id, selectedIndex - 1)
+            }
+          >
+            前へ
+          </button>
+          <button
+            className="tool"
+            disabled={selectedIndex === pages.length - 1}
+            onClick={() =>
+              onPageMove(group.id, selectedIndex, group.id, selectedIndex + 1)
+            }
+          >
+            後へ
+          </button>
+        </div>
+      )}
       {/* Page grid */}
       <div
         className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 md:grid-cols-5"
@@ -424,12 +469,22 @@ function PdfGroupBlock({
             vi + 1 === dropIndicatorIndex;
 
           return (
-            <div key={page.id} className="relative">
+            <div
+              key={page.id}
+              className="relative"
+              data-pdf-group={group.id}
+              data-pdf-index={index}
+            >
               {showLeftIndicator && (
                 <div className="absolute -left-[5px] top-1 bottom-1 w-[3px] rounded-full bg-green-500" />
               )}
 
               <div
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") selectPage(page.id);
+                }}
                 draggable
                 onDragStart={() => handlePageDragStart(index)}
                 onDragOver={(e) => handlePageDragOverCard(e, index)}
@@ -455,7 +510,10 @@ function PdfGroupBlock({
                       alt={`ページ ${index + 1}`}
                       className="h-full w-full object-contain"
                       style={{
-                        transform: page.rotation !== 0 ? `rotate(${page.rotation}deg)` : undefined,
+                        transform:
+                          page.rotation !== 0
+                            ? `rotate(${page.rotation}deg)`
+                            : undefined,
                       }}
                     />
                   ) : (
@@ -465,16 +523,38 @@ function PdfGroupBlock({
                   )}
                 </div>
                 <div className="mt-1 flex items-center justify-between px-0.5">
-                  <span className="text-xs font-medium text-gray-500">{index + 1}</span>
+                  <span className="text-xs font-medium text-gray-500">
+                    {index + 1}
+                  </span>
                   {page.rotation !== 0 && (
-                    <span className="text-[10px] text-gray-400">{page.rotation}°</span>
+                    <span className="text-[10px] text-gray-400">
+                      {page.rotation}°
+                    </span>
                   )}
-                </div>
-                <div className="absolute left-1 top-1 hidden rounded bg-black/5 px-1 text-[10px] text-gray-400 group-hover:block">
-                  ⠿
                 </div>
               </div>
 
+              <button
+                className="pdf-touch"
+                aria-label={"ページ" + (index + 1) + "をドラッグして移動"}
+                onPointerDown={(e) =>
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                }
+                onPointerUp={(e) => {
+                  const dest = document
+                    .elementFromPoint(e.clientX, e.clientY)
+                    ?.closest<HTMLElement>("[data-pdf-group]")?.dataset;
+                  if (dest?.pdfGroup && dest.pdfIndex !== undefined)
+                    onPageMove(
+                      group.id,
+                      index,
+                      dest.pdfGroup,
+                      Number(dest.pdfIndex),
+                    );
+                }}
+              >
+                ⠿
+              </button>
               {showRightIndicator && (
                 <div className="absolute -right-[5px] top-1 bottom-1 w-[3px] rounded-full bg-green-500" />
               )}
@@ -485,6 +565,14 @@ function PdfGroupBlock({
 
       {/* Download + Share buttons */}
       <div className="mt-3">
+        <Result
+          source={async () => [
+            asFile(
+              await getGroupBlob(),
+              getOutputFilename(group, groupIndex, totalGroups),
+            ),
+          ]}
+        />
         <FileActionButtons
           onDownload={downloadGroup}
           onShare={shareGroup}
@@ -530,24 +618,18 @@ function PdfGroupBlock({
 
 /* ── Main component ── */
 
-export default function PdfEditPanel() {
+export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
+  const api = useContext(Transfer)!;
   const [groups, setGroups] = useState<PdfDocGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [downloadingAll, setDownloadingAll] = useState(false);
   const [downloadingAllPdfs, setDownloadingAllPdfs] = useState(false);
-  const [pageDragSource, setPageDragSource] = useState<PageDragSource | null>(null);
+  const [pageDragSource, setPageDragSource] = useState<PageDragSource | null>(
+    null,
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pdfCache = useRef<Map<string, any>>(new Map());
-  const thumbUrls = useRef<Set<string>>(new Set());
-
-  useEffect(() => {
-    return () => {
-      thumbUrls.current.forEach((u) => URL.revokeObjectURL(u));
-    };
-  }, []);
-
   const totalPages = groups.reduce((sum, g) => sum + g.pages.length, 0);
   const hasMultiple = groups.length > 1;
 
@@ -561,50 +643,44 @@ export default function PdfEditPanel() {
     setLoading(true);
     setError("");
     try {
-      const buf = await file.arrayBuffer();
-      const pdfjsLib = await getPdfjs();
-      const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-      const docId = docUid();
-      pdfCache.current.set(docId, pdf);
-      const newPages: PdfPageItem[] = [];
-      for (let i = 0; i < pdf.numPages; i++) {
-        const thumbnail = await renderThumbnail(pdf, i);
-        thumbUrls.current.add(thumbnail);
-        newPages.push({
-          id: uid(),
-          sourceDocId: docId,
-          sourcePageIndex: i,
-          rotation: 0,
-          thumbnail,
-        });
-      }
+      const newPages = await readPages(file);
       setGroups((prev) => [
         ...prev,
         { id: docUid(), name: file.name, pages: newPages },
       ]);
     } catch {
       setError("このPDFは現在編集できません");
+      throw Error("PDFを読み込めませんでした");
     } finally {
       setLoading(false);
     }
   }
 
+  useImperativeHandle(ref, () => ({
+    open: async (files) => {
+      if (loading) throw Error("読み込み中です");
+      await loadPdf(files[0]);
+    },
+  }));
   function handleFileInput(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
-    if (f) loadPdf(f);
+    const batch = Array.from(e.target.files ?? []);
+    if (f) api.send(async () => batch, "pdf");
     e.target.value = "";
   }
 
   function handleDrop(e: React.DragEvent) {
     e.preventDefault();
     const f = e.dataTransfer.files?.[0];
-    if (f) loadPdf(f);
+    if (f) api.send(async () => [f], "pdf");
   }
 
   /* ── Group operations ── */
 
   function handleUpdatePages(groupId: string, pages: PdfPageItem[]) {
-    setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, pages } : g)));
+    setGroups((prev) =>
+      prev.map((g) => (g.id === groupId ? { ...g, pages } : g)),
+    );
   }
 
   function handleSplit(groupId: string, splitIndex: number) {
@@ -667,7 +743,9 @@ export default function PdfEditPanel() {
       }
 
       // Cross-block move
-      const newSourcePages = sourceGroup.pages.filter((_, i) => i !== sourcePageIndex);
+      const newSourcePages = sourceGroup.pages.filter(
+        (_, i) => i !== sourcePageIndex,
+      );
       const targetGroup = prev.find((g) => g.id === targetGroupId);
       if (!targetGroup) return prev;
 
@@ -697,14 +775,19 @@ export default function PdfEditPanel() {
     setError("");
     try {
       if (groups.length === 1) {
-        const bytes = await generateGroupPdf(groups[0], pdfCache.current);
-        const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
-        triggerDownload(URL.createObjectURL(blob), getOutputFilename(groups[0], 0, 1));
+        const bytes = await generateGroupPdf(groups[0]);
+        const blob = new Blob([new Uint8Array(bytes)], {
+          type: "application/pdf",
+        });
+        triggerDownload(
+          URL.createObjectURL(blob),
+          getOutputFilename(groups[0], 0, 1),
+        );
         return;
       }
       const zip = new JSZip();
       for (let i = 0; i < groups.length; i++) {
-        const bytes = await generateGroupPdf(groups[i], pdfCache.current);
+        const bytes = await generateGroupPdf(groups[i]);
         zip.file(getOutputFilename(groups[i], i, groups.length), bytes);
       }
       const zipBlob = await zip.generateAsync({ type: "blob" });
@@ -724,8 +807,10 @@ export default function PdfEditPanel() {
     setError("");
     try {
       for (let i = 0; i < groups.length; i++) {
-        const bytes = await generateGroupPdf(groups[i], pdfCache.current);
-        const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+        const bytes = await generateGroupPdf(groups[i]);
+        const blob = new Blob([new Uint8Array(bytes)], {
+          type: "application/pdf",
+        });
         triggerDownload(
           URL.createObjectURL(blob),
           getOutputFilename(groups[i], i, groups.length),
@@ -745,7 +830,8 @@ export default function PdfEditPanel() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,application/pdf"
+        multiple
+        accept=".pdf,application/pdf,image/*"
         className="hidden"
         onChange={handleFileInput}
       />
@@ -756,7 +842,8 @@ export default function PdfEditPanel() {
           tabIndex={0}
           onClick={() => fileInputRef.current?.click()}
           onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") fileInputRef.current?.click();
+            if (e.key === "Enter" || e.key === " ")
+              fileInputRef.current?.click();
           }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={handleDrop}
@@ -766,9 +853,11 @@ export default function PdfEditPanel() {
         >
           <FileInputIcon className="h-12 w-12" />
           <span className="mt-3 text-sm">
-            {loading ? "PDFを読み込んでいます…" : "PDFを選択"}
+            {loading ? "PDFを読み込んでいます…" : "PDF・画像を選択"}
           </span>
-          {!loading && <span className="mt-1 text-xs">またはここにドロップ</span>}
+          {!loading && (
+            <span className="mt-1 text-xs">またはここにドロップ</span>
+          )}
         </div>
       ) : (
         <>
@@ -786,7 +875,7 @@ export default function PdfEditPanel() {
                 disabled={loading}
                 className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-40"
               >
-                ＋ PDFを追加
+                ＋ PDF・画像を追加
               </button>
             </div>
           </div>
@@ -799,8 +888,7 @@ export default function PdfEditPanel() {
                 group={group}
                 groupIndex={i}
                 totalGroups={groups.length}
-                pdfCache={pdfCache.current}
-                thumbUrls={thumbUrls.current}
+
                 pageDragSource={pageDragSource}
                 onPageDragStart={handlePageDragStart}
                 onPageDragEnd={handlePageDragEnd}
@@ -839,7 +927,9 @@ export default function PdfEditPanel() {
       )}
 
       {error && (
-        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
+        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
+          {error}
+        </p>
       )}
     </section>
   );

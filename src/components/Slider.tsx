@@ -87,7 +87,7 @@ export default function Slider({
     updateSliderFill(inputRef.current, local);
   }, [local, updateSliderFill]);
 
-  const displayValue = draggingRef.current ? local : value;
+  const displayValue = local;
 
   return (
     <div className="w-full">

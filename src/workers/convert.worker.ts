@@ -19,22 +19,23 @@ export type ImageOpts = {
 
 type ProgressCallback = (progress: number) => void;
 
+type VipsApi = typeof import("wasm-vips");
+type VipsImage = import("wasm-vips").Image;
 type VipsModule = {
-  default?: (options?: Record<string, unknown>) => Promise<any>;
+  default?: (options?: Record<string, unknown>) => Promise<VipsApi>;
 };
 
-let vipsPromise: Promise<any> | null = null;
+let vipsPromise: Promise<VipsApi> | null = null;
 
 async function getVips() {
   if (!vipsPromise) {
     vipsPromise = (async () => {
-      const dynamicImport = new Function(
-        "path",
-        "return import(path)",
-      ) as (path: string) => Promise<VipsModule>;
+      const dynamicImport = new Function("path", "return import(path)") as (
+        path: string,
+      ) => Promise<VipsModule>;
 
       const mod = await dynamicImport("/vips/vips-es6.js");
-      const Vips = mod.default ?? (mod as any);
+      const Vips = mod.default ?? (mod as unknown as VipsApi);
 
       return await Vips({
         locateFile: (file: string) => `/vips/${file}`,
@@ -45,7 +46,9 @@ async function getVips() {
   return vipsPromise;
 }
 
-let libheifPromise: Promise<any> | null = null;
+let libheifPromise: Promise<
+  typeof import("libheif-js/wasm-bundle").default
+> | null = null;
 
 async function getLibheif() {
   if (!libheifPromise) {
@@ -74,7 +77,7 @@ function errorMessage(err: unknown): string {
   }
 }
 
-function attachImageProgress(img: any, onProgress?: ProgressCallback) {
+function attachImageProgress(img: VipsImage, onProgress?: ProgressCallback) {
   if (!onProgress) return;
 
   let lastPercent = -1;
@@ -122,13 +125,19 @@ async function decodeHeif(buffer: ArrayBuffer) {
 }
 
 function newSrgbImageFromMemory(
-  vips: any,
+  vips: VipsApi,
   data: Uint8Array,
   width: number,
   height: number,
   channels: 3 | 4,
 ) {
-  const raw = vips.Image.newFromMemory(data, width, height, channels, "uchar");
+  const raw = vips.Image.newFromMemory(
+    data,
+    width,
+    height,
+    channels,
+    vips.BandFormat.uchar,
+  );
 
   try {
     return raw.copy({ interpretation: "srgb" });
@@ -137,7 +146,11 @@ function newSrgbImageFromMemory(
   }
 }
 
-async function loadImage(buffer: ArrayBuffer, sourceExt: string, vips: any) {
+async function loadImage(
+  buffer: ArrayBuffer,
+  sourceExt: string,
+  vips: VipsApi,
+) {
   const ext = sourceExt.toLowerCase();
 
   if (ext === "heic" || ext === "heif") {
@@ -180,7 +193,8 @@ async function getFFmpeg() {
             // Keep the package worker unbundled: Turbopack cannot resolve its
             // dynamic import of ffmpeg-core.js. Use an absolute URL because the
             // bundled FFmpeg class resolves classWorkerURL against import.meta.url.
-            classWorkerURL: new URL("/ffmpeg/worker.js", self.location.origin).href,
+            classWorkerURL: new URL("/ffmpeg/worker.js", self.location.origin)
+              .href,
             coreURL: "/ffmpeg/ffmpeg-core.js",
             wasmURL: "/ffmpeg/ffmpeg-core.wasm",
           },
@@ -205,31 +219,41 @@ async function getFFmpeg() {
   return ffmpegPromise;
 }
 
-function applyImageTransforms(img: any, vips: any, opts: ImageOpts = {}) {
+function applyImageTransforms(
+  img: VipsImage,
+  vips: VipsApi,
+  opts: ImageOpts = {},
+) {
   let out = img;
+  function replace(next: VipsImage) {
+    if (out !== next) out.delete();
+    out = next;
+  }
 
   try {
-    out = out.autorot();
+    replace(out.autorot());
   } catch {
     // EXIFがない画像では何もしない
   }
 
   if (opts.rotate === 90) {
-    out = out.rot(vips.Angle.d90);
+    replace(out.rot(vips.Angle.d90));
   } else if (opts.rotate === 180) {
-    out = out.rot(vips.Angle.d180);
+    replace(out.rot(vips.Angle.d180));
   } else if (opts.rotate === 270) {
-    out = out.rot(vips.Angle.d270);
+    replace(out.rot(vips.Angle.d270));
   }
 
-  if (opts.flipX) out = out.flip(vips.Direction.horizontal);
-  if (opts.flipY) out = out.flip(vips.Direction.vertical);
+  if (opts.flipX) replace(out.flip(vips.Direction.horizontal));
+  if (opts.flipY) replace(out.flip(vips.Direction.vertical));
 
   const requestedWidth =
     typeof opts.width === "number" && opts.width > 0 ? opts.width : undefined;
 
   const requestedHeight =
-    typeof opts.height === "number" && opts.height > 0 ? opts.height : undefined;
+    typeof opts.height === "number" && opts.height > 0
+      ? opts.height
+      : undefined;
 
   if (requestedWidth || requestedHeight) {
     const xScale = requestedWidth ? requestedWidth / out.width : undefined;
@@ -237,29 +261,29 @@ function applyImageTransforms(img: any, vips: any, opts: ImageOpts = {}) {
 
     if (opts.keepAspect !== false) {
       const scale =
-        xScale && yScale ? Math.min(xScale, yScale) : xScale ?? yScale ?? 1;
+        xScale && yScale ? Math.min(xScale, yScale) : (xScale ?? yScale ?? 1);
 
-      out = out.resize(scale);
+      replace(out.resize(scale));
     } else {
       const xs = xScale ?? 1;
       const ys = yScale ?? 1;
 
       try {
-        out = out.resize(xs, { vscale: ys });
+        replace(out.resize(xs, { vscale: ys }));
       } catch {
-        out = out.resize(xs);
+        replace(out.resize(xs));
       }
     }
   } else if (opts.scalePct && opts.scalePct !== 100) {
-    out = out.resize(opts.scalePct / 100);
+    replace(out.resize(opts.scalePct / 100));
   }
 
   return out;
 }
 
-function imageToBmp(img: any, onProgress?: ProgressCallback): Uint8Array {
+function imageToBmp(img: VipsImage, onProgress?: ProgressCallback): Uint8Array {
   let normalized = img;
-  let temporary: any = null;
+  let temporary: VipsImage | null = null;
 
   try {
     if (normalized.interpretation !== "srgb") {
@@ -276,7 +300,7 @@ function imageToBmp(img: any, onProgress?: ProgressCallback): Uint8Array {
 
     let channels: 3 | 4 = normalized.hasAlpha() ? 4 : 3;
     let packed = normalized;
-    let packedTemporary: any = null;
+    let packedTemporary: VipsImage | null = null;
 
     if (normalized.bands > channels) {
       packedTemporary = normalized.extractBand(0, { n: channels });
@@ -307,7 +331,7 @@ const api = {
     opts: ImageOpts = {},
     onProgress?: ProgressCallback,
   ) {
-    let img: any = null;
+    let img: VipsImage | null = null;
 
     try {
       const vips = await getVips();
@@ -319,7 +343,9 @@ const api = {
         const maxDim = Math.max(img.width, img.height);
 
         if (maxDim > 256) {
-          img = img.resize(256 / maxDim);
+          const small = img.resize(256 / maxDim);
+          img.delete();
+          img = small;
         }
 
         attachImageProgress(img, onProgress);
@@ -389,7 +415,7 @@ const api = {
     onProgress?: ProgressCallback,
   ) {
     const vips = await getVips();
-    let img: any = null;
+    let img: VipsImage | null = null;
 
     try {
       img = await loadImage(buffer, sourceExt, vips);
@@ -456,7 +482,14 @@ const api = {
 
     try {
       await ff.writeFile(inputName, new Uint8Array(buffer));
-      const exitCode = await ff.exec(["-hide_banner", "-loglevel", "error", "-i", inputName, outName]);
+      const exitCode = await ff.exec([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        inputName,
+        outName,
+      ]);
       if (exitCode !== 0) {
         throw new Error(logs.join("\n") || `FFmpeg終了コード: ${exitCode}`);
       }

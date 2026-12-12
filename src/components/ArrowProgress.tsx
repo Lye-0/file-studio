@@ -4,7 +4,6 @@ import { useId } from "react";
 
 export default function ArrowProgress({
   progress,
-  active,
 }: {
   progress: number;
   active: boolean;

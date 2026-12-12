@@ -1,4 +1,7 @@
 "use client";
+import { useImperativeHandle, useContext, type Ref } from "react";
+import { Result, Transfer, type Receiver } from "./Transfer";
+import { asFile } from "@/lib/workspace";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Slider from "@/components/Slider";
@@ -99,9 +102,20 @@ function getOutputKey(file: File, target: string, opts: ConvertOpts) {
 }
 
 const ACTIVE_BTN = "bg-green-50 text-green-700 border border-green-200";
-const INACTIVE_BTN = "bg-gray-50 text-gray-600 border border-gray-200 hover:bg-gray-100";
+const INACTIVE_BTN =
+  "bg-gray-50 text-gray-600 border border-gray-200 hover:bg-gray-100";
 
-export default function EditPanel() {
+function FileInfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between text-xs">
+      <span className="text-gray-400">{label}</span>
+      <span className="text-right text-gray-700">{value}</span>
+    </div>
+  );
+}
+
+export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
+  const api = useContext(Transfer)!;
   const [file, setFile] = useState<File | null>(null);
 
   const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string | null>(null);
@@ -186,7 +200,16 @@ export default function EditPanel() {
         height,
         keepAspect,
       ),
-    [sourceWidth, sourceHeight, rotate, resizeMode, scalePct, width, height, keepAspect],
+    [
+      sourceWidth,
+      sourceHeight,
+      rotate,
+      resizeMode,
+      scalePct,
+      width,
+      height,
+      keepAspect,
+    ],
   );
 
   const baseRatio = useMemo(() => {
@@ -224,7 +247,8 @@ export default function EditPanel() {
 
   function getCurrentOptions(): ConvertOpts {
     return {
-      scalePct: resizeModeRef.current === "percent" ? scalePctRef.current : undefined,
+      scalePct:
+        resizeModeRef.current === "percent" ? scalePctRef.current : undefined,
       width:
         resizeModeRef.current === "pixels" && widthRef.current
           ? Number(widthRef.current)
@@ -353,7 +377,10 @@ export default function EditPanel() {
     }
   }
 
-  async function ensureFinalBlob(showProgress: boolean, requestedVersion?: number) {
+  async function ensureFinalBlob(
+    showProgress: boolean,
+    requestedVersion?: number,
+  ) {
     const f = fileRef.current;
     if (!f) throw new Error("画像を選択してください。");
 
@@ -366,10 +393,7 @@ export default function EditPanel() {
       return editedBlobRef.current;
     }
 
-    if (
-      finalPromiseRef.current &&
-      finalPromiseKeyRef.current === key
-    ) {
+    if (finalPromiseRef.current && finalPromiseKeyRef.current === key) {
       if (showProgress) setShowActionProgress(true);
       return await finalPromiseRef.current;
     }
@@ -378,8 +402,7 @@ export default function EditPanel() {
     setFinalProgress(0);
     if (showProgress) setShowActionProgress(true);
 
-    let promise: Promise<Blob>;
-    promise = convertFile(f, currentTarget, options, (progress) => {
+    const promise = convertFile(f, currentTarget, options, (progress) => {
       if (version === finalVersionRef.current) {
         setFinalProgress(progress);
       }
@@ -441,7 +464,19 @@ export default function EditPanel() {
     if (!fileRef.current) return;
     scheduleConversions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file, target, resizeMode, scalePct, width, height, keepAspect, rotate, flipX, flipY, quality]);
+  }, [
+    file,
+    target,
+    resizeMode,
+    scalePct,
+    width,
+    height,
+    keepAspect,
+    rotate,
+    flipX,
+    flipY,
+    quality,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -453,6 +488,20 @@ export default function EditPanel() {
     };
   }, []);
 
+  const [queue, setQueue] = useState<File[]>([]);
+  useImperativeHandle(ref, () => ({
+    open(files) {
+      if (
+        file &&
+        !confirm(
+          "現在の画像編集を終了して開きますか？ 未保存の設定はリセットされます。",
+        )
+      )
+        throw Error("画像の変更をキャンセルしました");
+      setQueue(files);
+      handleFile(files[0]);
+    },
+  }));
   function handleFile(f: File) {
     const sourceExt = getExt(f.name);
     clearPreviews();
@@ -482,17 +531,19 @@ export default function EditPanel() {
     if (sourcePreviewMode === "converted") {
       setSourcePreviewLoading(false);
       setSourceUrl("");
-      setError("この画像形式はプレビュー表示できませんでした。編集は試せます。");
+      setError(
+        "この画像形式はプレビュー表示できませんでした。編集は試せます。",
+      );
       return;
     }
     try {
       setSourcePreviewLoading(true);
       setSourcePreviewMode("converted");
-      const previewBlob = await convertFile(
-        file,
-        "png",
-        { scalePct: 100, rotate: 0, quality: 90 },
-      );
+      const previewBlob = await convertFile(file, "png", {
+        scalePct: 100,
+        rotate: 0,
+        quality: 90,
+      });
       setSourceUrl(URL.createObjectURL(previewBlob));
       setSourcePreviewLoading(false);
     } catch {
@@ -549,7 +600,7 @@ export default function EditPanel() {
       finalKeyRef.current === key &&
       downloadUrlRef.current
     ) {
-      triggerDownload(downloadUrlRef.current, outName);
+      triggerDownload(downloadUrlRef.current, outName, false);
       return;
     }
 
@@ -560,7 +611,7 @@ export default function EditPanel() {
     try {
       await ensureFinalBlob(true);
       if (downloadUrlRef.current) {
-        triggerDownload(downloadUrlRef.current, outName);
+        triggerDownload(downloadUrlRef.current, outName, false);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "変換に失敗しました。");
@@ -589,15 +640,6 @@ export default function EditPanel() {
 
   const getShareBlob = useCallback(() => editedBlobRef.current, []);
 
-  function FileInfoRow({ label, value }: { label: string; value: string }) {
-    return (
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-gray-400">{label}</span>
-        <span className="text-right text-gray-700">{value}</span>
-      </div>
-    );
-  }
-
   function handleSourceClick() {
     fileInputRef.current?.click();
   }
@@ -621,7 +663,7 @@ export default function EditPanel() {
     sourceDragDepthRef.current = 0;
     setSourceDrag(false);
     const f = e.dataTransfer.files?.[0];
-    if (f) handleFile(f);
+    if (f) api.send(async () => [f], "edit");
   }
 
   return (
@@ -633,10 +675,29 @@ export default function EditPanel() {
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) handleFile(f);
+          if (f) api.send(async () => [f], "edit");
+          e.target.value = "";
         }}
       />
 
+      {queue.length > 1 && (
+        <label>
+          編集する画像{" "}
+          <select
+            value={queue.indexOf(file!)}
+            onChange={(e) => {
+              if (confirm("現在の設定をリセットして画像を変更しますか？"))
+                handleFile(queue[Number(e.target.value)]);
+            }}
+          >
+            {queue.map((f, i) => (
+              <option key={i} value={i}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="order-1 rounded-2xl border border-gray-200 bg-white p-5">
           <h3 className="text-sm font-semibold text-gray-700">元画像</h3>
@@ -660,7 +721,9 @@ export default function EditPanel() {
             } ${!file ? "aspect-[4/3] sm:aspect-video" : "aspect-video"}`}
           >
             {sourcePreviewLoading ? (
-              <span className="pointer-events-none text-sm text-gray-400">プレビュー生成中…</span>
+              <span className="pointer-events-none text-sm text-gray-400">
+                プレビュー生成中…
+              </span>
             ) : sourcePreviewUrl ? (
               <>
                 <img
@@ -707,7 +770,10 @@ export default function EditPanel() {
                     : "—"
                 }
               />
-              <FileInfoRow label="ファイルサイズ" value={formatBytes(file.size)} />
+              <FileInfoRow
+                label="ファイルサイズ"
+                value={formatBytes(file.size)}
+              />
             </div>
           )}
         </div>
@@ -724,7 +790,9 @@ export default function EditPanel() {
                 src={editedUrl}
                 alt="編集後プレビュー"
                 onError={() =>
-                  setError("編集後の画像を表示できませんでした。別の形式を試してください。")
+                  setError(
+                    "編集後の画像を表示できませんでした。別の形式を試してください。",
+                  )
                 }
                 className={`max-h-full max-w-full object-contain transition-opacity ${
                   previewLoading ? "opacity-50" : "opacity-100"
@@ -758,6 +826,13 @@ export default function EditPanel() {
             />
           </div>
           <div className="mt-4">
+            {file && (
+              <Result
+                source={async () => [
+                  asFile(await ensureFinalBlob(true), outName),
+                ]}
+              />
+            )}
             <FileActionButtons
               onDownload={handleDownload}
               onShare={handleShare}
@@ -845,7 +920,9 @@ export default function EditPanel() {
                 ) : (
                   <div className="flex flex-col gap-4">
                     <div>
-                      <span className="text-[10px] text-gray-600 sm:text-xs">幅</span>
+                      <span className="text-[10px] text-gray-600 sm:text-xs">
+                        幅
+                      </span>
                       <input
                         value={width}
                         onChange={(e) => handleWidthChange(e.target.value)}
@@ -855,7 +932,9 @@ export default function EditPanel() {
                       />
                     </div>
                     <div>
-                      <span className="text-[10px] text-gray-600 sm:text-xs">高さ</span>
+                      <span className="text-[10px] text-gray-600 sm:text-xs">
+                        高さ
+                      </span>
                       <input
                         value={height}
                         onChange={(e) => handleHeightChange(e.target.value)}
