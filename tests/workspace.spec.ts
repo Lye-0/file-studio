@@ -1301,3 +1301,94 @@ test("shelf action picker, drag highlights and native image drag guard", async (
     .dispatchEvent("dragleave", { dataTransfer: payload });
   await expect(page.locator("[data-receive]")).toHaveCount(0);
 });
+
+test("touch drag scrolls shelf and page, then uses the current drop target", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 393, height: 700 },
+    hasTouch: true,
+    isMobile: true,
+    serviceWorkers: "block",
+  });
+  await page.goto("/");
+  const input = await image(page);
+  const files = (prefix: string) =>
+    Array.from({ length: 6 }, (_, i) => ({
+      ...input,
+      name: prefix + i + ".png",
+    }));
+  await page
+    .locator("[data-drop=convert] input[type=file]")
+    .setInputFiles(files("job"));
+  await page.locator("aside input").setInputFiles(files("item"));
+  const client = await page.context().newCDPSession(page);
+  const touch = (
+    x: number,
+    y: number,
+    type: "touchStart" | "touchMove" = "touchMove",
+  ) =>
+    client.send("Input.dispatchTouchEvent", { type, touchPoints: [{ x, y }] });
+  const shelf = page.locator(".shelf");
+  const grip = await shelf.locator(".grip").first().boundingBox();
+  const rect = await shelf.boundingBox();
+  await touch(grip!.x + 10, grip!.y + 15, "touchStart");
+  await touch(rect!.x + rect!.width - 3, grip!.y + 15);
+  await expect
+    .poll(() => shelf.evaluate((el) => el.scrollLeft))
+    .toBeGreaterThan(90);
+  await touch(190, 694);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(400);
+  await touch(190, 350);
+  await expect(page.locator("article [data-receive]")).toBeVisible();
+  const top = await page.evaluate(() => scrollY);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  expect(await page.evaluate(() => scrollY)).toBe(top);
+  const header = await page.locator("header").boundingBox();
+  await touch(190, header!.y + header!.height + 5);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(120);
+  await touch(190, 550);
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect(page.locator(".job")).toHaveCount(12);
+  await expect(page.locator(".drag-copy")).toHaveCount(0);
+  await page.close();
+});
+test("PDF edge scroll stops on cancel", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 700 });
+  await page.goto("/?tab=pdf");
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 12; i++) doc.addPage();
+  await page
+    .locator("[data-drop=pdf] input[type=file]")
+    .setInputFiles({
+      name: "pages.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(await doc.save()),
+    });
+  await page.locator(".page-grip").first().hover();
+  const initial = await page.evaluate(() => scrollY);
+  await page.mouse.down();
+  await page.mouse.move(160, 697);
+  await expect
+    .poll(() => page.evaluate(() => scrollY))
+    .toBeGreaterThan(initial + 180);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator(".floating-page")).toHaveCount(0);
+  const end = await page.evaluate(() => scrollY);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  expect(await page.evaluate(() => scrollY)).toBe(end);
+});

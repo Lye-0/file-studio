@@ -1,3 +1,4 @@
+import { dragScroll } from "./dragScroll";
 import type { Source } from "./Transfer";
 
 // Keep selected files in shelf order, even if grabbed in the middle.
@@ -129,6 +130,7 @@ export function fileDrag(
   } else ghost.textContent = title;
   const horizontal = !!list && getComputedStyle(list).flexDirection === "row";
   const start = list?.getBoundingClientRect();
+  const scroll = dragScroll(header ?? null, list);
   const initialScroll = horizontal ? list?.scrollLeft : list?.scrollTop;
   const boxes = entries.map((n) => n.getBoundingClientRect());
   const step =
@@ -144,24 +146,19 @@ export function fileDrag(
     animation = 0;
   let hovered: HTMLElement | null = null;
   let lastTo = from;
-  function draw() {
-    const inside =
-      start &&
-      x >= start.left &&
-      x <= start.right &&
-      y >= start.top &&
-      y <= start.bottom;
-    if (list && start && inside) {
-      const pos = horizontal ? x : y,
-        lo = horizontal ? start.left : start.top,
-        hi = horizontal ? start.right : start.bottom;
-      const delta = pos < lo + 22 ? -6 : pos > hi - 22 ? 6 : 0;
-      if (horizontal) list.scrollLeft += delta;
-      else list.scrollTop += delta;
-    }
-    const distance = list
-      ? (horizontal ? list.scrollLeft : list.scrollTop) - (initialScroll ?? 0)
-      : 0;
+  function draw(time?: number) {
+    if (time !== undefined) scroll(x, y, time);
+    // The shelf can scroll out of view, or stick to the header. Hit test
+    // against its current position, including after wheel/trackpad scrolling.
+    const under = document.elementFromPoint(x, y);
+    const inside = list?.contains(under);
+    const current = list?.getBoundingClientRect();
+    const distance =
+      list && current && start
+        ? (horizontal
+            ? list.scrollLeft + start.left - current.left
+            : list.scrollTop + start.top - current.top) - (initialScroll ?? 0)
+        : 0;
     to = from;
     if (inside && rect && step) {
       const center = horizontal ? e.clientX : e.clientY;
@@ -189,9 +186,7 @@ export function fileDrag(
       top = bundle
         ? y - ghost.offsetHeight - 14
         : y - (rect ? e.clientY - rect.top : -8);
-    const target = document
-      .elementFromPoint(x, y)
-      ?.closest<HTMLElement>("[data-drop]");
+    const target = under?.closest<HTMLElement>("[data-drop]");
     const origin = row?.classList.contains("entry") ? "shelf" : tab;
     const hit = target?.dataset.drop === origin ? null : target;
     const nav = hit?.closest("nav");

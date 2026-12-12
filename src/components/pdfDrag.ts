@@ -1,3 +1,4 @@
+import { dragScroll } from "./dragScroll";
 type Move = (from: string, index: number, to: string, position: number) => void;
 
 // Keep the grid in normal flow and move the page previews within their slots.
@@ -27,12 +28,11 @@ export function dragPdf(
     position = index,
     marker: HTMLElement | null = null;
   let receiving: HTMLElement | null = null;
-  function paint() {
-    const top = document
-      .querySelector("header")!
-      .getBoundingClientRect().bottom;
-    if (y > innerHeight - 45) window.scrollBy(0, 9);
-    else if (y < top + 40) window.scrollBy(0, -9);
+  const scroll = dragScroll(
+    el.closest(".studio")?.querySelector("header") ?? null,
+  );
+  function paint(time?: number) {
+    if (time !== undefined) scroll(x, y, time);
     copy.style.transform =
       "translate3d(" +
       (x - e.clientX + rect.x) +
