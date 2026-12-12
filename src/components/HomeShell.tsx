@@ -43,13 +43,13 @@ import { shelfAddition } from "@/lib/shelf";
 import FilePreview from "./FilePreview";
 import { fileDrag, dragOrder } from "./fileDrag";
 function ThemeToggle() {
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(true);
   function apply(value: boolean) {
     document.documentElement.dataset.theme = value ? "dark" : "light";
     setDark(value);
   }
   useEffect(() => {
-    let value = matchMedia("(prefers-color-scheme: dark)").matches;
+    let value = true;
     try {
       const saved = localStorage.getItem("studio-theme");
       if (saved) value = saved === "dark";
