@@ -344,7 +344,7 @@ export default function Camera({
               role="switch"
               checked={sound}
               onChange={() => {
-                if (!sound) playSound();
+                setAudioError("");
                 toggle();
               }}
             />

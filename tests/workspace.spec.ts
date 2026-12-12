@@ -281,6 +281,11 @@ test("scan output only, camera options, sound and theme", async ({ page }) => {
   await expect(page.locator("video")).toHaveCSS("opacity", "0");
   await expect(page.getByText("写る範囲を広げる")).toHaveCount(0);
   await page.evaluate(() => {
+    const resume = AudioContext.prototype.resume;
+    AudioContext.prototype.resume = function () {
+      document.body.dataset.audioStarted = "yes";
+      return resume.call(this);
+    };
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       const data = this.buffer?.getChannelData(0);
@@ -306,10 +311,12 @@ test("scan output only, camera options, sound and theme", async ({ page }) => {
     };
   });
   await page.getByRole("switch", { name: "撮影音" }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-played", "1");
+  expect(
+    await page.locator("body").getAttribute("data-audio-started"),
+  ).toBeNull();
   await page.screenshot({ path: "test-results/camera.png" });
   await page.locator(".shutter").click();
-  await expect(page.locator("body")).toHaveAttribute("data-played", "2");
+  await expect(page.locator("body")).toHaveAttribute("data-played", "1");
   await expect(page.locator(".entry")).toHaveCount(0);
   await page.locator(".export-settings summary").click();
   await page.locator(".scan").getByLabel("出力").selectOption("png");
@@ -999,15 +1006,14 @@ test("scan falls back to corrected image when preview canvas is unavailable", as
     .toBeGreaterThan(0);
 });
 
-test("iPhone playback path starts an audible WAV on enable and capture", async ({
-  page,
-}) => {
+test("iPhone playback path plays the WAV only on capture", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", {
       value: "Mozilla/5.0 (iPhone; CPU iPhone OS like Mac OS X)",
     });
     const play = HTMLAudioElement.prototype.play;
     HTMLAudioElement.prototype.play = function () {
+      document.body.dataset.audioStarted = "yes";
       const el = this;
       const result = play.call(el);
       el.addEventListener(
@@ -1035,8 +1041,10 @@ test("iPhone playback path starts an audible WAV on enable and capture", async (
   await expect(page.locator(".shutter")).toBeEnabled();
   await page.getByLabel("カメラ設定").click();
   await page.getByRole("switch", { name: "撮影音" }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-wav", "1");
+  expect(
+    await page.locator("body").getAttribute("data-audio-started"),
+  ).toBeNull();
   await page.locator(".shutter").click();
-  await expect(page.locator("body")).toHaveAttribute("data-wav", "2");
+  await expect(page.locator("body")).toHaveAttribute("data-wav", "1");
   await expect(page.locator(".corner")).toHaveCount(4);
 });
