@@ -356,7 +356,7 @@
   display: grid;
   gap: 6px;
 }
-.studio .export-settings select {
+.studio .export-settings .choice {
   width: 100%;
   padding-inline: 8px;
 }
@@ -467,22 +467,18 @@
   width: 100%;
   max-width: 126px;
 }
-.studio .flow-control select {
+.studio .flow-control .choice {
   appearance: none;
   -webkit-appearance: none;
   width: 100%;
   max-width: 100%;
   min-height: 39px;
-  padding: 7px 24px 7px 8px;
+  padding: 7px 7px 7px 8px;
   text-align: center;
   font-weight: 650;
   cursor: pointer;
 }
-.flow-control label svg {
-  position: absolute;
-  right: 8px;
-  pointer-events: none;
-}
+
 .flow-arrow {
   width: 100%;
   height: 22px;
@@ -539,13 +535,11 @@
     gap: 7px;
     grid-template-columns: minmax(0, 1fr) 78px minmax(0, 1fr);
   }
-  .studio .flow-control select {
+  .studio .flow-control .choice {
     font-size: 14px !important;
-    padding-right: 21px;
+    padding-right: 5px;
   }
-  .flow-control label svg {
-    right: 5px;
-  }
+
   .target-empty small {
     font-size: 11px;
   }
@@ -804,7 +798,7 @@
   .page-actions {
     flex-wrap: wrap;
   }
-  .studio .export-settings select {
+  .studio .export-settings .choice {
     padding-inline: 4px;
   }
   .studio .export-settings[open] > .inline-tools {

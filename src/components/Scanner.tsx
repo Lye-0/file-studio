@@ -1,3 +1,4 @@
+import Choice from "./Choice";
 import { closeAccordion } from "./accordion";
 import Intake from "./Intake";
 import {
@@ -475,15 +476,13 @@ export default function Scanner({
                   </button>
                   <label>
                     比率{" "}
-                    <select
+                    <Choice
+                      aria-label="比率"
                       value={page.custom ? "custom" : page.ratio}
-                      onChange={(e) =>
+                      onValueChange={(choice) =>
                         change({
-                          custom: e.target.value === "custom",
-                          ratio:
-                            e.target.value === "custom"
-                              ? custom
-                              : +e.target.value,
+                          custom: choice === "custom",
+                          ratio: choice === "custom" ? custom : +choice,
                         })
                       }
                     >
@@ -493,7 +492,7 @@ export default function Scanner({
                       <option value={8.5 / 11}>Letter</option>
                       <option value={1}>正方形</option>
                       <option value="custom">カスタム</option>
-                    </select>
+                    </Choice>
                   </label>
                   {page.custom && (
                     <label>
@@ -517,9 +516,10 @@ export default function Scanner({
                   )}
                   <label>
                     色{" "}
-                    <select
+                    <Choice
+                      aria-label="色"
                       value={page.mode}
-                      onChange={(e) => change({ mode: e.target.value })}
+                      onValueChange={(choice) => change({ mode: choice })}
                     >
                       {[
                         "カラー",
@@ -531,7 +531,7 @@ export default function Scanner({
                       ].map((m) => (
                         <option key={m}>{m}</option>
                       ))}
-                    </select>
+                    </Choice>
                   </label>
                 </div>
               </details>
@@ -542,16 +542,17 @@ export default function Scanner({
                 <div className="inline-tools">
                   <label>
                     出力{" "}
-                    <select
+                    <Choice
+                      aria-label="出力"
                       value={ext}
-                      onChange={(e) => format(e.target.value)}
+                      onValueChange={(choice) => format(choice)}
                     >
                       {["pdf", "jpg", "png", "webp"].map((t) => (
                         <option key={t} value={t}>
                           {t.toUpperCase()}
                         </option>
                       ))}
-                    </select>
+                    </Choice>
                   </label>
                   <label>
                     名前{" "}
@@ -573,37 +574,40 @@ export default function Scanner({
                     <>
                       <label>
                         用紙{" "}
-                        <select
+                        <Choice
+                          aria-label="用紙"
                           value={paper}
-                          onChange={(e) => size(e.target.value)}
+                          onValueChange={(choice) => size(choice)}
                         >
                           <option value="auto">自動</option>
                           <option>A4</option>
                           <option>B5</option>
                           <option>Letter</option>
-                        </select>
+                        </Choice>
                       </label>
                       <label>
                         向き{" "}
-                        <select
+                        <Choice
+                          aria-label="向き"
                           value={orientation}
-                          onChange={(e) => orient(e.target.value)}
+                          onValueChange={(choice) => orient(choice)}
                         >
                           <option value="auto">自動</option>
                           <option value="portrait">縦</option>
                           <option value="landscape">横</option>
-                        </select>
+                        </Choice>
                       </label>
                       <label>
                         余白{" "}
-                        <select
+                        <Choice
+                          aria-label="余白"
                           value={margin}
-                          onChange={(e) => pad(+e.target.value)}
+                          onValueChange={(choice) => pad(+choice)}
                         >
                           <option value={0}>なし</option>
                           <option value={14}>5 mm</option>
                           <option value={28}>10 mm</option>
-                        </select>
+                        </Choice>
                       </label>
                     </>
                   )}

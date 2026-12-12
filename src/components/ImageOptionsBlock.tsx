@@ -1,4 +1,5 @@
 "use client";
+import Choice from "./Choice";
 
 type ImageOptionsProps = {
   scalePct: number;
@@ -33,16 +34,17 @@ export default function ImageOptionsBlock({
 
         <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-sm text-gray-600">
           <span>回転</span>
-          <select
+          <Choice
+            aria-label="回転"
             value={rotate}
-            onChange={(e) => onRotateChange(Number(e.target.value))}
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base"
+            onValueChange={(choice) => onRotateChange(Number(choice))}
+            className="w-full"
           >
             <option value={0}>0°</option>
             <option value={90}>90°</option>
             <option value={180}>180°</option>
             <option value={270}>270°</option>
-          </select>
+          </Choice>
         </label>
       </div>
     );
@@ -64,16 +66,16 @@ export default function ImageOptionsBlock({
 
       <label className="flex items-center gap-2">
         <span>回転</span>
-        <select
+        <Choice
+          aria-label="回転"
           value={rotate}
-          onChange={(e) => onRotateChange(Number(e.target.value))}
-          className="rounded border border-gray-300 px-2 py-1"
+          onValueChange={(choice) => onRotateChange(Number(choice))}
         >
           <option value={0}>0°</option>
           <option value={90}>90°</option>
           <option value={180}>180°</option>
           <option value={270}>270°</option>
-        </select>
+        </Choice>
       </label>
     </div>
   );

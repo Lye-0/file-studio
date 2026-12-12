@@ -1,4 +1,5 @@
 "use client";
+import Choice from "./Choice";
 import { closeAccordion } from "./accordion";
 import MorphX from "./MorphX";
 import Intake from "./Intake";
@@ -166,14 +167,15 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
           {jobs.length > 1 && !!common.length && (
             <label>
               まとめて指定{" "}
-              <select
+              <Choice
+                aria-label="まとめて指定"
                 disabled={busy}
                 value=""
-                onChange={(e) =>
+                onValueChange={(choice) =>
                   set(
                     jobs.map((j) => ({
                       ...j,
-                      target: e.target.value,
+                      target: choice,
                       output: undefined,
                       error: "",
                       progress: undefined,
@@ -189,7 +191,7 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
                     {t.toUpperCase()}
                   </option>
                 ))}
-              </select>
+              </Choice>
             </label>
           )}
 
@@ -216,13 +218,13 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
                   </div>
                   <div className="flow-control">
                     <label>
-                      <select
+                      <Choice
                         aria-label={file.name + " 出力形式"}
                         disabled={busy}
                         value={target}
-                        onChange={(e) =>
+                        onValueChange={(choice) =>
                           update(file, {
-                            target: e.target.value,
+                            target: choice,
                             output: undefined,
                             error: "",
                             progress: undefined,
@@ -234,8 +236,7 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
                             {t.toUpperCase()}
                           </option>
                         ))}
-                      </select>
-                      <ChevronDown size={15} />
+                      </Choice>
                     </label>
                     <ArrowProgress
                       active={running}

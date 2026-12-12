@@ -1,4 +1,5 @@
 "use client";
+import Choice from "./Choice";
 import Intake from "./Intake";
 import { useFeedback } from "./Feedback";
 import { useImperativeHandle, useContext, type Ref } from "react";
@@ -627,10 +628,11 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
           {queue.length > 1 && (
             <label>
               編集する画像{" "}
-              <select
+              <Choice
+                aria-label="編集する画像"
                 value={queue.indexOf(file!)}
-                onChange={async (e) => {
-                  const next = queue[Number(e.target.value)];
+                onValueChange={async (choice) => {
+                  const next = queue[Number(choice)];
                   if (
                     await ask({
                       title: "画像を切り替えますか？",
@@ -646,7 +648,7 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
                     {f.name}
                   </option>
                 ))}
-              </select>
+              </Choice>
             </label>
           )}
           <div className={file ? "grid gap-4 sm:grid-cols-2" : "empty-editor"}>
@@ -795,17 +797,18 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
                   出力形式
                 </h4>
                 <div className="mt-2">
-                  <select
+                  <Choice
+                    aria-label="出力形式"
                     value={target}
-                    onChange={(e) => setTarget(e.target.value)}
-                    className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm"
+                    onValueChange={(choice) => setTarget(choice)}
+                    className="w-full"
                   >
                     {targets.map((t) => (
                       <option key={t} value={t}>
                         {t.toUpperCase()}
                       </option>
                     ))}
-                  </select>
+                  </Choice>
                 </div>
               </div>
 
@@ -912,17 +915,17 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
               <div className="mt-4 border-t border-gray-100 pt-4">
                 <label className="line">
                   回転
-                  <select
+                  <Choice
                     aria-label="回転"
                     value={rotate}
-                    onChange={(e) => handleRotate(+e.target.value)}
+                    onValueChange={(choice) => handleRotate(+choice)}
                   >
                     {[0, 90, 180, 270].map((r) => (
                       <option key={r} value={r}>
                         {r}°
                       </option>
                     ))}
-                  </select>
+                  </Choice>
                 </label>
                 <div className="inline-tools mt-2">
                   <label>

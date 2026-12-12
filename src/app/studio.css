@@ -223,7 +223,7 @@ body {
 }
 .tool,
 .primary,
-.studio select,
+.studio .choice,
 .board input:not([type="range"]):not([type="file"]) {
   border-radius: 10px;
   padding: 9px 14px;
@@ -251,7 +251,7 @@ body {
   background: var(--brand);
   border-color: transparent;
 }
-.studio select {
+.studio .choice {
   cursor: pointer;
   max-width: 100%;
   text-overflow: ellipsis;
@@ -260,7 +260,7 @@ body {
   background: white;
   color: #17243b;
 }
-.send select {
+.send .choice {
   flex: 1;
   min-width: 0;
 }
@@ -320,7 +320,7 @@ body {
   gap: 12px;
   grid-template-columns: minmax(0, 1fr);
 }
-.job select {
+.job .choice {
   max-width: 38%;
 }
 .notice {
@@ -543,7 +543,7 @@ body {
   .studio article section.mx-auto {
     padding: 0;
   }
-  .studio select,
+  .studio .choice,
   .board input {
     font-size: 16px !important;
   }
@@ -650,7 +650,7 @@ body:has(.camera[open]) {
   margin-bottom: 6px;
   border-bottom: 1px solid var(--line);
 }
-.actions > div:last-child button {
+.actions > div:not(.send, .choice-list) button {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -1013,7 +1013,7 @@ html[data-theme="dark"] {
 }
 [data-theme="dark"]
   .studio
-  :is(.tool, select, option, .empty-shelf, .strip > div, .thumb, h2 small),
+  :is(.tool, .choice, option, .empty-shelf, .strip > div, .thumb, h2 small),
 [data-theme="dark"]
   .board
   input:not([type="range"], [type="checkbox"], [type="file"]) {
@@ -1117,14 +1117,14 @@ html[data-theme="dark"] {
   color: #ffaaa4;
 }
 @media (max-width: 400px) {
-  .job .line:has(select) .thumb + b {
+  .job .line:has(.choice) .thumb + b {
     grid-column: 2/-1;
   }
-  .job .line:has(select) {
+  .job .line:has(.choice) {
     display: grid;
     grid-template-columns: 36px minmax(0, 1fr) 40px;
   }
-  .job .line select {
+  .job .line .choice {
     max-width: 100%;
     width: 100%;
   }

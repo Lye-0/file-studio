@@ -1,5 +1,10 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Locator } from "@playwright/test";
 import { PDFDocument, degrees } from "pdf-lib";
+async function pickOption(trigger: Locator, name: string) {
+  await trigger.click();
+  await trigger.page().getByRole("option", { name, exact: true }).click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+}
 async function image(page: Page, name = "sample.png") {
   const url = await page.evaluate((name) => {
     const canvas = document.createElement("canvas");
@@ -135,11 +140,11 @@ test("edit, drag result to storage, open via keyboard", async ({ page }) => {
   await page
     .locator("[data-drop=edit] input[type=file]")
     .setInputFiles(await image(page));
-  await page.locator("[data-drop=edit]").getByLabel("回転").selectOption("90");
+  await pickOption(page.locator("[data-drop=edit]").getByLabel("回転"), "90°");
   await page.locator("[data-drop=edit] .grip").dragTo(page.locator("aside h2"));
   await expect(page.locator(".entry")).toHaveCount(1, { timeout: 10000 });
   await page.getByLabel("選択したファイルの操作").press("Enter");
-  await page.getByLabel("開く機能").selectOption("scan");
+  await pickOption(page.getByLabel("開く機能"), "スキャン");
   await page.getByText("開く", { exact: true }).press("Enter");
   await expect(page.locator(".corner")).toHaveCount(4);
 });
@@ -191,7 +196,7 @@ test("touch drag on narrow screen and ZIP export", async ({ browser }) => {
   await page.locator(".page-options summary").click();
   await page.getByText("複製", { exact: true }).click();
   await page.locator(".export-settings summary").click();
-  await page.locator(".scan").getByLabel("出力").selectOption("png");
+  await pickOption(page.locator(".scan").getByLabel("出力"), "PNG");
   const dl = page.waitForEvent("download");
   await page.getByLabel("保存方法を選択").click();
   await page.locator(".scan").getByText("ZIP保存").click();
@@ -319,7 +324,7 @@ test("scan output only, camera options, sound and theme", async ({ page }) => {
   await expect(page.locator("body")).toHaveAttribute("data-played", "1");
   await expect(page.locator(".entry")).toHaveCount(0);
   await page.locator(".export-settings summary").click();
-  await page.locator(".scan").getByLabel("出力").selectOption("png");
+  await pickOption(page.locator(".scan").getByLabel("出力"), "PNG");
   const dl = page.waitForEvent("download");
   await page.locator(".scan .download-main").click();
   await dl;
@@ -352,7 +357,7 @@ test("image previews on each tab and TIFF fallback", async ({ page }) => {
     .locator("[data-drop=convert] input[type=file]")
     .setInputFiles(await image(page));
   await expect(page.locator(".job img")).toBeVisible();
-  await page.locator(".job select").selectOption("tiff");
+  await pickOption(page.locator(".job .choice"), "TIFF");
   await page.getByRole("button", { name: "1件を変換" }).click();
   await expect(page.locator(".job img")).toHaveCount(2);
   await expect(page.locator(".job img").last()).toBeVisible();
@@ -918,24 +923,21 @@ test("scan review follows live edits, quality and PDF layout without resizing", 
   await page.locator(".adjust").getByText("右回転").click();
   await ready();
   expect(await ratio()).toBeLessThan(1);
-  await page.locator(".adjust").getByLabel("比率").selectOption("1");
+  await pickOption(page.locator(".adjust").getByLabel("比率"), "正方形");
   await ready();
   expect(await ratio()).toBeCloseTo(1);
-  await page
-    .locator(".adjust")
-    .getByRole("combobox", { name: "色" })
-    .selectOption("白黒");
+  await pickOption(
+    page.locator(".adjust").getByRole("combobox", { name: "色" }),
+    "白黒",
+  );
   await ready();
   await page.locator(".export-settings summary").click();
   const high = await pixels();
   await page.getByRole("slider", { name: "品質" }).press("Home");
   await ready();
   expect(await pixels()).not.toBe(high);
-  await page.locator(".export-settings").getByLabel("用紙").selectOption("A4");
-  await page
-    .locator(".export-settings")
-    .getByLabel("向き")
-    .selectOption("landscape");
+  await pickOption(page.locator(".export-settings").getByLabel("用紙"), "A4");
+  await pickOption(page.locator(".export-settings").getByLabel("向き"), "横");
   await ready();
   expect(await ratio()).toBeCloseTo(842 / 595);
   expect(await review.evaluate((el) => el.clientHeight)).toBe(height);
@@ -1014,16 +1016,15 @@ test("iPhone playback path plays the WAV only on capture", async ({ page }) => {
     const play = HTMLAudioElement.prototype.play;
     HTMLAudioElement.prototype.play = function () {
       document.body.dataset.audioStarted = "yes";
-      const el = this;
-      const result = play.call(el);
-      el.addEventListener(
+      const result = play.call(this);
+      this.addEventListener(
         "ended",
         async () => {
-          const wav = await (await fetch(el.src)).arrayBuffer();
+          const wav = await (await fetch(this.src)).arrayBuffer();
           const samples = new Int16Array(wav, 44);
           if (
-            !el.muted &&
-            el.volume > 0 &&
+            !this.muted &&
+            this.volume > 0 &&
             samples.some((n) => Math.abs(n) > 8000)
           ) {
             document.body.dataset.wav = String(
@@ -1047,4 +1048,40 @@ test("iPhone playback path plays the WAV only on capture", async ({ page }) => {
   await page.locator(".shutter").click();
   await expect(page.locator("body")).toHaveAttribute("data-wav", "1");
   await expect(page.locator(".corner")).toHaveCount(4);
+});
+
+test("custom dropdown keyboard, dismissal and narrow layout", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/?tab=scan");
+  await page.locator(".scan input[type=file]").setInputFiles(await image(page));
+  await page.locator(".export-settings summary").click();
+  const paper = page.getByRole("combobox", { name: "用紙" });
+  await paper.click();
+  const menu = page.getByRole("listbox");
+  await expect(menu).toBeVisible();
+  const box = await menu.boundingBox();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(640);
+  await page.screenshot({
+    path: "test-results/choices.png",
+    animations: "disabled",
+  });
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(paper).toHaveText("A4");
+  await page.getByLabel("ダークモードに切替").click();
+  await paper.press("Enter");
+  await page.keyboard.press("End");
+  await page.screenshot({
+    path: "test-results/choices-dark.png",
+    animations: "disabled",
+  });
+  await page.keyboard.press("Escape");
+  await expect(paper).toHaveText("A4");
+  await expect(menu).toHaveCount(0);
+  await paper.click();
+  await page.mouse.click(5, 6);
+  await expect(menu).toHaveCount(0);
 });

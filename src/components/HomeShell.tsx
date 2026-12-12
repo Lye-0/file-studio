@@ -1,4 +1,5 @@
 "use client";
+import Choice from "./Choice";
 import Intake from "./Intake";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -406,17 +407,17 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
                       <div popover="auto" id="file-actions" className="actions">
                         <h3>{active.length}件を操作</h3>
                         <div className="send">
-                          <select
+                          <Choice
                             aria-label="開く機能"
                             value={destination}
-                            onChange={(e) => choose(e.target.value as AppTab)}
+                            onValueChange={(choice) => choose(choice as AppTab)}
                           >
                             {tabs.map((t) => (
                               <option key={t.id} value={t.id}>
                                 {t.label}
                               </option>
                             ))}
-                          </select>
+                          </Choice>
                           <button
                             className="primary"
                             disabled={busy}
