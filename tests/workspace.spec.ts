@@ -997,3 +997,45 @@ test("scan falls back to corrected image when preview canvas is unavailable", as
     .poll(() => fallback.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
 });
+
+test("iPhone playback path starts an audible WAV on enable and capture", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (iPhone; CPU iPhone OS like Mac OS X)",
+    });
+    const play = HTMLAudioElement.prototype.play;
+    HTMLAudioElement.prototype.play = function () {
+      const el = this;
+      const result = play.call(el);
+      el.addEventListener(
+        "ended",
+        async () => {
+          const wav = await (await fetch(el.src)).arrayBuffer();
+          const samples = new Int16Array(wav, 44);
+          if (
+            !el.muted &&
+            el.volume > 0 &&
+            samples.some((n) => Math.abs(n) > 8000)
+          ) {
+            document.body.dataset.wav = String(
+              Number(document.body.dataset.wav || 0) + 1,
+            );
+          }
+        },
+        { once: true },
+      );
+      return result;
+    };
+  });
+  await page.goto("/?tab=scan");
+  await page.getByText("カメラを起動").click();
+  await expect(page.locator(".shutter")).toBeEnabled();
+  await page.getByLabel("カメラ設定").click();
+  await page.getByRole("switch", { name: "撮影音" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-wav", "1");
+  await page.locator(".shutter").click();
+  await expect(page.locator("body")).toHaveAttribute("data-wav", "2");
+  await expect(page.locator(".corner")).toHaveCount(4);
+});

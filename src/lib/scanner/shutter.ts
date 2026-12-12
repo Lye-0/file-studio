@@ -3,10 +3,11 @@ let context: AudioContext | undefined;
 let player: HTMLAudioElement | undefined;
 
 // Both playback paths use the same short, locally synthesized shutter.
-const rate = 44100;
-let pcm: Float32Array<ArrayBuffer> | undefined;
-function samples() {
-  if (pcm) return pcm;
+const waveRate = 44100;
+const cache = new Map<number, Float32Array<ArrayBuffer>>();
+function samples(rate: number) {
+  const cached = cache.get(rate);
+  if (cached) return cached;
   const data = new Float32Array(Math.round(rate * 0.32));
   let seed = 7;
   // Band-limited friction from the travelling curtain and the latch.
@@ -63,17 +64,22 @@ function samples() {
   impact(0.113, 305, 1);
   impact(0.128, 545, 0.35);
   burst(0.146, 0.002, 0.022, 460, 3900, 0.5);
+  const early = Math.round((rate * 389) / waveRate),
+    late = Math.round((rate * 751) / waveRate);
   for (let i = 0; i < data.length; i++) {
     const reflection =
-      (data[i - 389] || 0) * 0.16 + (data[i - 751] || 0) * 0.09;
+      (data[i - early] || 0) * 0.16 + (data[i - late] || 0) * 0.09;
     data[i] = 0.93 * Math.tanh(1.45 * (data[i] + reflection));
   }
-  pcm = data;
+  cache.set(rate, data);
   return data;
 }
 export function prepareShutter() {
   if (player) return player;
-  const pcm = samples();
+  const rate = waveRate;
+  // Allow the mobile audio route to open before the first transient.
+  const pcm = new Float32Array(Math.round(rate * 0.5));
+  pcm.set(samples(rate), Math.round(rate * 0.065));
   const bytes = new Uint8Array(44 + pcm.length * 2);
   const v = new DataView(bytes.buffer);
   const write = (pos: number, text: string) =>
@@ -101,7 +107,7 @@ export function prepareShutter() {
 
 function playMedia() {
   const audio = prepareShutter();
-  audio.currentTime = 0;
+  if (audio.currentTime > 0) audio.currentTime = 0;
   return new Promise<void>((resolve, reject) => {
     const finish = (ok: boolean) => {
       clearTimeout(timer);
@@ -128,7 +134,8 @@ function playWeb() {
     context = new AudioContext({ latencyHint: "interactive" });
   const ctx = context;
   const resume = ctx.resume();
-  const pcm = samples();
+  const rate = ctx.sampleRate;
+  const pcm = samples(rate);
   const buffer = ctx.createBuffer(1, pcm.length, rate);
   buffer.copyToChannel(pcm, 0);
   const node = ctx.createBufferSource();
@@ -146,7 +153,7 @@ function playWeb() {
       node.disconnect();
       resolve();
     };
-    node.start();
+    node.start(ctx.currentTime + 0.05);
     resume.catch(fail);
   });
 }
@@ -162,11 +169,16 @@ export function shutter() {
     } catch {
       /* Optional platform feature. */
     }
+  // Web Audio may finish silently on iOS. Start the preloaded WAV directly
+  // in the tap handler, before the camera starts encoding the captured frame.
+  const mobileApple =
+    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const play = async () => {
     try {
-      await playWeb();
+      await (mobileApple ? playMedia() : playWeb());
     } catch {
-      await playMedia();
+      await (mobileApple ? playWeb() : playMedia());
     }
   };
   playing = play().finally(() => {
