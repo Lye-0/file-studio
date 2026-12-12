@@ -88,8 +88,34 @@ export default function ScanReview(settings: Settings) {
   const error = matches(failed);
   const loading = !error && !matches(painted);
   return (
-    <div className="corrected" aria-busy={loading}>
-      <canvas ref={canvas} role="img" aria-label="補正結果" hidden={!!error} />
+    <div
+      className="corrected"
+      aria-busy={loading}
+      style={{
+        position: "relative",
+        boxSizing: "border-box",
+        width: "100%",
+        minWidth: 0,
+        height: "var(--review-height, clamp(230px, 108vw, 530px))",
+        padding: 12,
+        overflow: "hidden",
+      }}
+    >
+      {/* Set both CSS dimensions before the backing store grows to 1600px,
+          even when the stylesheet has not refreshed yet. */}
+      <canvas
+        style={{
+          display: error ? "none" : "block",
+          position: "static",
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+        }}
+        ref={canvas}
+        role="img"
+        aria-label="補正結果"
+        hidden={!!error}
+      />
       {(loading || error) && (
         <span role="status">
           {error ? "プレビューを表示できません" : "補正中…"}

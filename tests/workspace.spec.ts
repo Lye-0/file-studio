@@ -863,6 +863,22 @@ test("scan review follows live edits, quality and PDF layout without resizing", 
   const ready = async () => {
     await expect(review).toHaveAttribute("aria-busy", "false");
     await expect(canvas).toBeVisible();
+    const box = await review.boundingBox();
+    const imageBox = await canvas.boundingBox();
+    const settings = await page.locator(".scan-settings").boundingBox();
+    expect(imageBox!.x).toBeGreaterThanOrEqual(box!.x);
+    expect(imageBox!.y).toBeGreaterThanOrEqual(box!.y);
+    expect(imageBox!.x + imageBox!.width).toBeLessThanOrEqual(
+      box!.x + box!.width + 0.5,
+    );
+    expect(imageBox!.y + imageBox!.height).toBeLessThanOrEqual(
+      box!.y + box!.height + 0.5,
+    );
+    expect(imageBox!.y + imageBox!.height).toBeLessThan(settings!.y);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(page.viewportSize()!.width);
+    await expect(canvas).toHaveCSS("object-fit", "contain");
     await expect(page.getByText("補正を確認")).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -907,4 +923,12 @@ test("scan review follows live edits, quality and PDF layout without resizing", 
   expect(await review.evaluate((el) => el.clientHeight)).toBe(height);
   await review.scrollIntoViewIfNeeded();
   await page.screenshot({ path: "test-results/review-live.png" });
+  for (const [width, height] of [
+    [320, 640],
+    [844, 390],
+    [393, 794],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await ready();
+  }
 });

@@ -711,23 +711,13 @@ button:active > .morph-x {
 }
 
 .scan .corrected {
-  position: relative;
-  display: grid;
-  place-items: center;
-  height: clamp(230px, 108vw, 530px);
   background: #10151e;
   border-radius: 14px;
-  overflow: hidden;
-  contain: strict;
-}
-.scan .corrected canvas {
-  display: block;
-  max-width: calc(100% - 24px);
-  max-height: calc(100% - 24px);
-  object-fit: contain;
-  position: absolute;
 }
 .scan .corrected span {
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
   position: absolute;
   bottom: 12px;
   background: #111827e6;
@@ -738,7 +728,7 @@ button:active > .morph-x {
 }
 @media (orientation: landscape) and (max-height: 500px) {
   .scan .corrected {
-    height: 260px;
+    --review-height: 260px;
   }
 }
 
