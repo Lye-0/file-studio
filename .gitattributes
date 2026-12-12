@@ -1,0 +1,7 @@
+# Runtime files are copied verbatim from npm packages on every platform.
+public/vips/*.js text eol=lf
+public/vips/*.mjs text eol=lf
+public/vips/*.d.ts text eol=lf
+public/ffmpeg/*.js text eol=lf
+public/pdfjs/*.mjs text eol=lf
+*.wasm binary

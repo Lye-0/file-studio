@@ -1,4 +1,5 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { syncRuntime } from "./sync-runtime.mjs";
+import { mkdir } from "node:fs/promises";
 
 // Serve the package worker as native ESM so its runtime core import is preserved.
 // Copy from the installed versions to keep the worker and WASM assets in sync.
@@ -9,8 +10,8 @@ const core = import.meta.resolve("@ffmpeg/core");
 await mkdir(destination, { recursive: true });
 await Promise.all([
   ...["worker.js", "const.js", "errors.js"].map((name) =>
-    copyFile(new URL(name, worker), new URL(name, destination)),
+    syncRuntime(new URL(name, worker), new URL(name, destination)),
   ),
-  copyFile(new URL(core), new URL("ffmpeg-core.js", destination)),
-  copyFile(new URL(import.meta.resolve("@ffmpeg/core/wasm")), new URL("ffmpeg-core.wasm", destination)),
+  syncRuntime(new URL(core), new URL("ffmpeg-core.js", destination)),
+  syncRuntime(new URL(import.meta.resolve("@ffmpeg/core/wasm")), new URL("ffmpeg-core.wasm", destination)),
 ]);
