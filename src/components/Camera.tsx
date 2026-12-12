@@ -1,4 +1,5 @@
 import MorphX from "./MorphX";
+import { lockCameraViewport } from "@/lib/cameraViewport";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SlidersHorizontal, SwitchCamera } from "lucide-react";
@@ -100,9 +101,15 @@ export default function Camera({
   const modal = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const el = modal.current!;
+    const unlock = lockCameraViewport(el);
     el.setAttribute("autofocus", "");
-    el.showModal();
-    el.focus({ preventScroll: true });
+    try {
+      el.showModal();
+      el.focus({ preventScroll: true });
+    } catch (error) {
+      unlock();
+      throw error;
+    }
     try {
       prepareShutter();
     } catch {
@@ -110,6 +117,7 @@ export default function Camera({
     }
     return () => {
       el.close();
+      unlock();
       void releaseShutter();
     };
   }, []);

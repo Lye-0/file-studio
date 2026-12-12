@@ -584,9 +584,6 @@ body {
   color: #546785;
 }
 
-body:has(.camera[open]) {
-  overflow: hidden;
-}
 .studio .pdf-touch {
   position: absolute;
   right: 6px;

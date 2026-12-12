@@ -1655,3 +1655,148 @@ test("intake keeps file selection across the full drop area", async ({
     await expect(page.locator(".intake-" + tab)).toHaveCount(0);
   }
 });
+
+test("camera locks page scrolling and restores the previous page position", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 844 });
+  await page.goto("/?tab=scan");
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>(".desk")!.style.minHeight = "1900px";
+    document.body.style.position = "relative";
+    document.body.style.overflow = "auto";
+    document.documentElement.style.overflow = "auto";
+    window.scrollTo(0, 250);
+  });
+  const before = await page.evaluate(() => ({
+    y: scrollY,
+    body: document.body.getAttribute("style"),
+    root: document.documentElement.getAttribute("style"),
+  }));
+  expect(before.y).toBe(250);
+  await page.getByText("カメラを起動").evaluate((el) =>
+    el.addEventListener(
+      "click",
+      () => {
+        document.body.dataset.cameraReturnY = String(scrollY);
+      },
+      { capture: true, once: true },
+    ),
+  );
+  await page.getByText("カメラを起動").click();
+  const returnY = await page.evaluate(() =>
+    Number(document.body.dataset.cameraReturnY),
+  );
+  await expect(page.locator(".shutter")).toBeEnabled();
+  await expect(page.locator("body")).toHaveCSS("position", "fixed");
+  const controls = [".cam-bar", ".shutter"];
+  const boxes = await Promise.all(
+    controls.map((s) => page.locator(s).boundingBox()),
+  );
+  await page.mouse.move(190, 400);
+  await page.mouse.wheel(0, 450);
+  const client = await page.context().newCDPSession(page);
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 190, y: 500 }],
+  });
+  for (let y = 480; y >= 280; y -= 20)
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: 190, y }],
+    });
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await client.detach();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(
+    await Promise.all(controls.map((s) => page.locator(s).boundingBox())),
+  ).toEqual(boxes);
+  await page.getByLabel("カメラ設定").click();
+  // A short landscape screen must allow the settings panel itself to scroll.
+  await page.setViewportSize({ width: 844, height: 300 });
+  const panel = page.locator(".cam-options");
+  await expect
+    .poll(() => panel.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(0);
+  await panel.hover();
+  await page.mouse.wheel(0, 75);
+  await expect
+    .poll(() => panel.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.setViewportSize({ width: 393, height: 844 });
+  await page.getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(page.locator(".camera")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(returnY);
+  expect(
+    await page.evaluate(() => ({
+      body: document.body.getAttribute("style"),
+      root: document.documentElement.getAttribute("style"),
+    })),
+  ).toEqual({ body: before.body, root: before.root });
+});
+
+test("camera controls fit the visible viewport from the first frame", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 844 });
+  await page.addInitScript(() => {
+    const vv = window.visualViewport!;
+    let height = 785.75,
+      top = 0;
+    Object.defineProperties(vv, {
+      height: { configurable: true, get: () => height },
+      offsetTop: { configurable: true, get: () => top },
+    });
+    (
+      window as unknown as {
+        resizeCameraViewport: (h: number, t: number) => void;
+      }
+    ).resizeCameraViewport = (h, t) => {
+      height = h;
+      top = t;
+      vv.dispatchEvent(new Event("resize"));
+      vv.dispatchEvent(new Event("scroll"));
+    };
+  });
+  await page.goto("/?tab=scan");
+  await page.getByText("カメラを起動").click();
+  const camera = page.locator(".camera");
+  expect(await camera.boundingBox()).toMatchObject({
+    x: 0,
+    y: 0,
+    width: 393,
+    height: 785,
+  });
+  const check = async () => {
+    const frame = (await camera.boundingBox())!;
+    for (const selector of [".cam-bar button", ".shutter"]) {
+      for (const control of await page.locator(selector).all()) {
+        const box = (await control.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(frame.y);
+        expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height);
+      }
+    }
+  };
+  await check();
+  const before = await page.locator(".shutter").boundingBox();
+  await expect(page.locator(".shutter")).toBeEnabled();
+  expect(await page.locator(".shutter").boundingBox()).toEqual(before);
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        resizeCameraViewport: (h: number, t: number) => void;
+      }
+    ).resizeCameraViewport(704.75, 1.25),
+  );
+  expect(await camera.boundingBox()).toMatchObject({ y: 1.25, height: 704 });
+  await check();
+  await page.getByRole("button", { name: "閉じる", exact: true }).click();
+  await page.getByText("カメラを起動").click();
+  expect(await camera.boundingBox()).toMatchObject({ y: 1.25, height: 704 });
+  await check();
+  await page.getByRole("button", { name: "閉じる", exact: true }).click();
+});

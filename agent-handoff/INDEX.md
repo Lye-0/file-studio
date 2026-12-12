@@ -8,12 +8,12 @@ File Studio（ファイル工房）。ブラウザ内で処理する Next.js ア
 - 変換 | implemented | 前後プレビュー・進捗矢印・複数結果の選択出力、複数画像・音声、ICO/PDF出力、サムネイルで選んだPDFページのPNG/JPG化、失敗分の再試行。HEIC/HEIFは入力のみ。ConvertPanel・convert.worker。
 - 画像編集 | implemented | EditPanel で同形式保存、%・px指定、縦横比固定、回転・反転、品質、プレビュー。複数入力は1件ずつ編集。
 - PDF編集 | implemented | 画像・PDFの一括結合、プレビュー追従のページ移動（pdfDrag）、回転、削除、分割、個別・一括・ZIP保存。元の回転角を保持。PdfEditPanel・src/lib/workspace.ts。
-- スキャン | implemented | カメラ・写真、明暗差による四隅検出、手動調整、射影補正、色調補正、連続撮影、PDF・画像・ZIP出力。Scanner・Camera・src/lib/scanner/geometry.ts。原画像はスキャン内に保持。全画面Canvas。画角切替は削除。撮影音は Web Audio と WAV の自動切替。ScanReviewで補正と保存設定の変更をプレビュー。JPEG圧縮はCanvas、回転は射影処理内。表示失敗時は補正PNGに切り替える。
+- スキャン | implemented | カメラ・写真、明暗差による四隅検出、手動調整、射影補正、色調補正、連続撮影、PDF・画像・ZIP出力。Scanner・Camera・src/lib/scanner/geometry.ts。原画像はスキャン内に保持。全画面Canvas。画角切替は削除。撮影音は Web Audio と WAV の自動切替。ScanReviewで補正と保存設定の変更をプレビュー。JPEG圧縮はCanvas、回転は射影処理内。表示失敗時は補正PNGに切り替える。カメラ表示中は文書を固定し、VisualViewportで初期寸法と操作ボタンを可視画面内に収める。閉じると元のスクロール位置へ戻す。
 - 開発 | implemented | npm run dev は127.0.0.1、dev:lan は0.0.0.0。証明書ありでHTTPS。.lan は各PCで用意。Next.js 16.4.5。FFmpegのAPIとWorker、vips、PDF.jsを起動・ビルド前に差分同期。配布JSはLF固定。
 - PWA | implemented | manifest.ts、Offline.tsx、scripts/build-offline.mjs。npm run buildでpublic/sw.jsを生成。Chromeのインストール判定と通信遮断時のスキャン・変換を確認。
 
 ## Verification
-- Node 24.22.1。build・型チェック成功、lint はエラー0・画像警告8。単体2件、Chrome統合42件成功。依存監査0件。PDF画像化に長辺4096px・1000万画素の上限と例外時解放、vips取得失敗の再試行に対応。疑似映像で10回撮影、タッチ模擬・幅320/375/390/393px、PCから両待受とHTTPS応答を確認。全形式の網羅試験は未実施。
+- Node 24.22.1。build・型チェック成功、lint はエラー0・画像警告8。単体2件、Chrome統合44件成功。依存監査0件。PDF画像化に長辺4096px・1000万画素の上限と例外時解放、vips取得失敗の再試行に対応。疑似映像で10回撮影、タッチ模擬・幅320/375/390/393px、PCから両待受とHTTPS応答を確認。全形式の網羅試験は未実施。
 
 - 名称 | implemented | GitHub Lye-0/file-studio、Vercel file-studioへ同じIDで改名。package名file-studio。公開URLはfile-studio-lye.vercel.app。新旧URLのHTTP 200を確認。旧URLは互換用に維持。ローカル作業ディレクトリ名もfile-studioへ変更済み。改名コミットはorigin/mainに含まれる。自動デプロイの反映状態は別途確認。
 
