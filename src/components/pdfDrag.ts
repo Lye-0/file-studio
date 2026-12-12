@@ -26,6 +26,7 @@ export function dragPdf(
     target = "",
     position = index,
     marker: HTMLElement | null = null;
+  let receiving: HTMLElement | null = null;
   function paint() {
     const top = document
       .querySelector("header")!
@@ -40,6 +41,11 @@ export function dragPdf(
       "px,0) rotate(3deg)";
     const hit = document.elementFromPoint(x, y);
     const dest = hit?.closest<HTMLElement>("[data-pdf-grid]");
+    if (receiving !== dest) {
+      receiving?.removeAttribute("data-sorting");
+      receiving = dest ?? null;
+      receiving?.setAttribute("data-sorting", "");
+    }
     target = dest?.dataset.pdfGrid ?? "";
     marker?.removeAttribute("data-insert");
     position = index;
@@ -106,6 +112,7 @@ export function dragPdf(
       el.addEventListener("click", suppress, { capture: true, once: true });
       setTimeout(() => el.removeEventListener("click", suppress, true), 0);
     }
+    receiving?.removeAttribute("data-sorting");
     copy.remove();
     grid.classList.remove("sorting");
     card.classList.remove("lifted");

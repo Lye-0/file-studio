@@ -17,19 +17,68 @@ export function dragOrder(
 
 function groupGhost(rows: HTMLElement[], grabbed: HTMLElement) {
   const card = document.createElement("div");
-  card.className = "drag-bundle";
-  const previews = document.createElement("div");
-  for (const row of [grabbed, ...rows.filter((el) => el !== grabbed)].slice(
-    0,
-    3,
-  )) {
-    const thumb = row.querySelector(".thumb");
-    if (thumb) previews.append(thumb.cloneNode(true));
-  }
+  card.className = "drag-stack";
+  const stack = [grabbed, ...rows.filter((row) => row !== grabbed)];
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const bounds = grabbed.parentElement!.getBoundingClientRect();
+  const sources: { tile: HTMLElement; rect: DOMRect; extra: boolean }[] = [];
+  stack.forEach((row, i) => {
+    const thumb = row.querySelector<HTMLElement>(".thumb");
+    if (!thumb) return;
+    const rect = thumb.getBoundingClientRect();
+    const visible =
+      rect.right > bounds.left &&
+      rect.left < bounds.right &&
+      rect.top < bounds.bottom &&
+      rect.bottom > bounds.top;
+    if (i >= 3 && (!visible || reduced)) return;
+    const tile = thumb.cloneNode(true) as HTMLElement;
+    tile.style.zIndex = String(Math.max(0, 3 - i));
+    tile.style.transform =
+      [
+        "rotate(5deg)",
+        "translate(-7px,3px) rotate(-8deg)",
+        "translate(6px,-3px) rotate(12deg)",
+      ][i] ?? "none";
+    card.append(tile);
+    if (!reduced) sources.push({ tile, rect, extra: i >= 3 });
+  });
   const count = document.createElement("strong");
   count.textContent = rows.length + "件";
-  card.append(previews, count);
-  return card;
+  card.append(count);
+  function gather() {
+    if (reduced) return;
+    const dest = card.getBoundingClientRect();
+    for (const { tile, rect, extra } of sources) {
+      const x = rect.left + rect.width / 2 - dest.left - dest.width / 2;
+      const y = rect.top + rect.height / 2 - dest.top - dest.height / 2;
+      const flight = tile.animate(
+        [
+          {
+            transform:
+              "translate(" +
+              x +
+              "px," +
+              y +
+              "px) scale(" +
+              rect.width / dest.width +
+              ")",
+          },
+          { transform: tile.style.transform, opacity: extra ? 0 : 1 },
+        ],
+        { duration: 230, easing: "cubic-bezier(.18,.82,.24,1)" },
+      );
+      if (extra) flight.onfinish = () => tile.remove();
+    }
+    count.animate(
+      [
+        { opacity: 0, transform: "scale(.65)" },
+        { opacity: 1, transform: "scale(1)" },
+      ],
+      { duration: 140, delay: 75, fill: "backwards" },
+    );
+  }
+  return { card, gather };
 }
 
 // Use fixed hit boxes in list coordinates. Moving the siblings during a drag
@@ -52,22 +101,23 @@ export function fileDrag(
   );
   const from = row ? entries.indexOf(row) : -1;
   const rect = row?.getBoundingClientRect();
+  const header = el.closest(".studio")?.querySelector("header");
   const group =
     row?.dataset.chosen === "true"
       ? entries.filter((n) => n.dataset.chosen === "true")
       : row
         ? [row]
         : [];
+  const selectedRows = new Set(group);
   const moving = new Set(
-    entries.flatMap((n, i) => (group.includes(n) ? [i] : [])),
+    entries.flatMap((n, i) => (selectedRows.has(n) ? [i] : [])),
   );
-  const bundle = group.length > 1;
-  const ghost =
-    bundle && row
-      ? groupGhost(group, row)
-      : row
-        ? (row.cloneNode(true) as HTMLElement)
-        : document.createElement("span");
+  const bundle = group.length > 1 && row ? groupGhost(group, row) : null;
+  const ghost = bundle
+    ? bundle.card
+    : row
+      ? (row.cloneNode(true) as HTMLElement)
+      : document.createElement("span");
   ghost.classList.add("drag-copy");
   ghost.setAttribute("aria-hidden", "true");
   ghost.inert = true;
@@ -133,8 +183,12 @@ export function fileDrag(
       });
       lastTo = to;
     }
-    const left = bundle ? x - 22 : x - (rect ? e.clientX - rect.left : -8),
-      top = bundle ? y - 26 : y - (rect ? e.clientY - rect.top : -8);
+    const left = bundle
+        ? x - ghost.offsetWidth / 2
+        : x - (rect ? e.clientX - rect.left : -8),
+      top = bundle
+        ? y - ghost.offsetHeight - 14
+        : y - (rect ? e.clientY - rect.top : -8);
     const target = document
       .elementFromPoint(x, y)
       ?.closest<HTMLElement>("[data-drop]");
@@ -145,26 +199,31 @@ export function fileDrag(
       ? Math.max(
           8,
           Math.min(
-            innerWidth - ghost.offsetWidth - 8,
+            innerWidth - ghost.offsetWidth - (bundle ? 24 : 8),
             x - ghost.offsetWidth / 2,
           ),
         )
       : bundle
-        ? Math.max(8, Math.min(innerWidth - ghost.offsetWidth - 8, left))
+        ? Math.max(16, Math.min(innerWidth - ghost.offsetWidth - 24, left))
         : left;
-    const dy = nav
-      ? nav.getBoundingClientRect().bottom + 48
-      : bundle
-        ? Math.max(8, Math.min(innerHeight - ghost.offsetHeight - 16, top))
+    // Keep the stack clear of the tab labels as the pointer moves up to them.
+    const dy = bundle
+      ? Math.max(
+          (header?.getBoundingClientRect().bottom ?? 0) + 38,
+          Math.min(innerHeight - ghost.offsetHeight - 16, top),
+        )
+      : nav
+        ? nav.getBoundingClientRect().bottom + 48
         : top;
     ghost.style.transform = "translate3d(" + dx + "px," + dy + "px,0)";
 
     if (hovered !== hit) {
       hovered?.removeAttribute("data-receive");
       hovered = hit ?? null;
-      if (hovered && (!row || hovered.dataset.drop !== "shelf"))
-        hovered.dataset.receive = "true";
+      if (hovered) hovered.dataset.receive = "true";
     }
+    if (list)
+      list.toggleAttribute("data-sorting", !!inside && entries.length > 1);
     goal = inside ? "" : (hit?.dataset.drop ?? "");
     animation = requestAnimationFrame(draw);
   }
@@ -180,6 +239,7 @@ export function fileDrag(
     document.querySelector(".studio")!.append(ghost);
     group.forEach((n) => (n.style.visibility = "hidden"));
     draw();
+    bundle?.gather();
   }
   function end(ev?: PointerEvent) {
     if (ev && ev.pointerId !== pointer) return;
@@ -192,6 +252,7 @@ export function fileDrag(
     }
     cancelAnimationFrame(animation);
     hovered?.removeAttribute("data-receive");
+    list?.removeAttribute("data-sorting");
     ghost.remove();
     document.body.classList.remove("dragging-file", "dragging-entry");
     group.forEach((n) => (n.style.visibility = ""));

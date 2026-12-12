@@ -175,8 +175,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
   const finalPromiseKeyRef = useRef("");
   const finalPromiseRef = useRef<Promise<Blob> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const sourceDragDepthRef = useRef(0);
-  const [sourceDrag, setSourceDrag] = useState(false);
   const [sourceHover, setSourceHover] = useState(false);
 
   const ext = file ? getExt(file.name) : "";
@@ -582,28 +580,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
     fileInputRef.current?.click();
   }
 
-  function handleSourceDragEnter(e: React.DragEvent) {
-    e.preventDefault();
-    sourceDragDepthRef.current += 1;
-    setSourceDrag(true);
-  }
-
-  function handleSourceDragLeave(e: React.DragEvent) {
-    e.preventDefault();
-    sourceDragDepthRef.current = Math.max(0, sourceDragDepthRef.current - 1);
-    if (sourceDragDepthRef.current === 0) {
-      setSourceDrag(false);
-    }
-  }
-
-  function handleSourceDrop(e: React.DragEvent) {
-    e.preventDefault();
-    sourceDragDepthRef.current = 0;
-    setSourceDrag(false);
-    const f = e.dataTransfer.files?.[0];
-    if (f) api.send(async () => [f], "edit");
-  }
-
   return (
     <section className={file ? "mx-auto w-full max-w-4xl px-4 py-6" : "board"}>
       <input
@@ -661,17 +637,9 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") handleSourceClick();
                 }}
-                onDragEnter={handleSourceDragEnter}
-                onDragOver={(e) => e.preventDefault()}
-                onDragLeave={handleSourceDragLeave}
-                onDrop={handleSourceDrop}
                 onMouseEnter={() => file && setSourceHover(true)}
                 onMouseLeave={() => setSourceHover(false)}
-                className={`relative mt-3 flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl transition ${
-                  sourceDrag
-                    ? "border-2 border-blue-400 bg-blue-50"
-                    : "border-2 border-transparent bg-gray-50 hover:border-gray-200"
-                } ${!file ? "aspect-[4/3] sm:aspect-video" : "aspect-video"}`}
+                className={`relative mt-3 flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl transition border-2 border-transparent bg-gray-50 hover:border-gray-200 ${!file ? "aspect-[4/3] sm:aspect-video" : "aspect-video"}`}
               >
                 {sourcePreviewLoading ? (
                   <span className="pointer-events-none text-sm text-gray-400">
@@ -680,13 +648,14 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
                 ) : sourcePreviewUrl ? (
                   <>
                     <img
+                      draggable={false}
                       src={sourcePreviewUrl}
                       alt="元画像プレビュー"
                       onLoad={handleOriginalImageLoad}
                       onError={createConvertedSourcePreview}
                       className="pointer-events-none max-h-full max-w-full object-contain"
                     />
-                    {sourceHover && !sourceDrag && (
+                    {sourceHover && (
                       <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30 transition-opacity">
                         <span className="rounded-lg bg-white/90 px-4 py-2 text-sm font-medium text-gray-700 shadow-sm">
                           画像を変更
@@ -701,15 +670,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
                     <span className="text-xs">またはここにドロップ</span>
                   </div>
                 )}
-                <div
-                  className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity ${
-                    sourceDrag ? "opacity-100" : "opacity-0"
-                  }`}
-                >
-                  <span className="rounded-lg bg-blue-100 px-4 py-2 text-sm font-medium text-blue-700">
-                    ここにドロップ
-                  </span>
-                </div>
               </div>
               {file && (
                 <div className="mt-2 space-y-1 sm:mt-3 sm:space-y-1.5">
@@ -739,6 +699,7 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
               <div className="relative mt-3 flex items-center justify-center overflow-hidden rounded-xl bg-gray-50 aspect-video">
                 {editedUrl ? (
                   <img
+                    draggable={false}
                     src={editedUrl}
                     alt="編集後プレビュー"
                     onError={() =>

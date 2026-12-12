@@ -4,6 +4,7 @@ import "./globals.css";
 import "./studio.css";
 import "./interaction.css";
 import "./controls.css";
+import "./transfer.css";
 
 export const viewport: Viewport = { themeColor: "#275ec6" };
 export const metadata: Metadata = {

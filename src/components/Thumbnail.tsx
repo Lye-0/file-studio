@@ -90,7 +90,7 @@ export default function Thumbnail({ file }: { file: File }) {
       ) : (
         <ImageIcon />
       )}
-      <img ref={image} alt="" />
+      <img draggable={false} ref={image} alt="" />
     </span>
   );
 }

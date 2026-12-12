@@ -275,7 +275,7 @@ function Popup({
                       >
                         <span>
                           {previews[i] ? (
-                            <img alt="" src={previews[i]} />
+                            <img draggable={false} alt="" src={previews[i]} />
                           ) : previews[i] === "" ? (
                             "表示不可"
                           ) : (

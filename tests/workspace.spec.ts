@@ -746,6 +746,16 @@ test("all four output bars stay fixed on a narrow screen during generation", asy
     await bar.scrollIntoViewIfNeeded();
     const handle = bar.locator(".result-grip");
     await expect(handle.locator("svg")).toHaveCount(1);
+    await handle.dragTo(bar.locator(".download-main"));
+    await expect(panel.locator(".output-actions")).toHaveCount(1);
+    await expect(page.locator(".entry")).toHaveCount(0);
+    expect(
+      await panel
+        .locator("img")
+        .evaluateAll((images) =>
+          images.every((img) => img.getAttribute("draggable") === "false"),
+        ),
+    ).toBeTruthy();
     const box = await handle.boundingBox();
     const glyph = await handle.locator("svg").boundingBox();
     expect(
@@ -1143,12 +1153,30 @@ test("drag a selection, cancel, reorder and send the group", async ({
   await grip.hover();
   await page.mouse.down();
   await page.locator("nav [data-drop=pdf]").hover();
-  await expect(page.locator(".drag-bundle")).toHaveText("2件");
-  await expect(page.locator(".drag-bundle .thumb")).toHaveCount(2);
+  await expect(page.locator("nav [data-drop=pdf]")).toHaveAttribute(
+    "data-receive",
+    "true",
+  );
+  await expect(page.locator(".drag-stack")).toHaveText("2件");
+  await expect(page.locator(".drag-stack .thumb")).toHaveCount(2);
+  await page.locator(".drag-stack").evaluate(async (node) => {
+    await Promise.all(
+      node.getAnimations({ subtree: true }).map((a) => a.finished),
+    );
+  });
+  const angles = await page
+    .locator(".drag-stack .thumb")
+    .evaluateAll((tiles) =>
+      tiles.map((tile) => new DOMMatrix(getComputedStyle(tile).transform).b),
+    );
+  expect(angles[0] * angles[1]).toBeLessThan(0);
   const nav = await page.locator("nav").boundingBox();
-  const bundle = await page.locator(".drag-bundle").boundingBox();
+  const bundle = await page.locator(".drag-stack").boundingBox();
   expect(bundle!.y).toBeGreaterThan(nav!.y + nav!.height);
-  await page.screenshot({ path: "test-results/multi-drag.png" });
+  await page.screenshot({
+    path: "test-results/multi-drag.png",
+    animations: "disabled",
+  });
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expect(page.locator(".drag-copy")).toHaveCount(0);
@@ -1195,13 +1223,81 @@ test("touch carries all selected shelf files on mobile", async ({
       touchPoints: [{ x: p!.x + p!.width / 2, y: p!.y + p!.height / 2 }],
     });
   }
-  await expect(page.locator(".drag-bundle")).toHaveText("4件");
-  await expect(page.locator(".drag-bundle .thumb")).toHaveCount(3);
-  await page.screenshot({ path: "test-results/multi-touch.png" });
+  await expect(page.locator(".drag-stack")).toHaveText("4件");
+  await expect(page.locator(".drag-stack .thumb")).toHaveCount(3);
+  await page.screenshot({
+    path: "test-results/multi-touch.png",
+    animations: "disabled",
+  });
   await client.send("Input.dispatchTouchEvent", {
     type: "touchEnd",
     touchPoints: [],
   });
   await expect(page.locator(".scan [data-page]")).toHaveCount(4);
   await page.close();
+});
+
+test("shelf action picker, drag highlights and native image drag guard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 820 });
+  await page.goto("/");
+  await page.getByLabel("ダークモードに切替").click();
+  await page
+    .locator("aside input")
+    .setInputFiles([await image(page), await image(page, "other.png")]);
+  await page.getByLabel("選択したファイルの操作").click();
+  await page.locator("#file-actions").evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished));
+  });
+  const picker = page.getByLabel("開く機能");
+  const open = page.getByText("開く", { exact: true });
+  const box = await picker.boundingBox(),
+    arrow = await picker.locator("svg").boundingBox(),
+    button = await open.boundingBox();
+  expect(Math.abs(box!.y - button!.y)).toBeLessThan(1);
+  expect(arrow!.x).toBeGreaterThan(box!.x + box!.width - 40);
+  await page.screenshot({
+    path: "test-results/actions-mobile.png",
+    animations: "disabled",
+  });
+  await open.click();
+  await expect(page.locator(".job")).toHaveCount(2);
+  const img = page.locator(".source-preview img").first();
+  await expect(img).toBeVisible();
+  expect(
+    await img.evaluate((node) =>
+      node.dispatchEvent(
+        new DragEvent("dragstart", { bubbles: true, cancelable: true }),
+      ),
+    ),
+  ).toBe(false);
+  await img.dragTo(page.locator(".job").last());
+  await expect(page.locator(".job")).toHaveCount(2);
+  await page.evaluate(() => scrollTo(0, 0));
+  const grip = page.locator(".shelf .grip").first();
+  await grip.hover();
+  await page.mouse.down();
+  await page.mouse.move(170, 465, { steps: 6 });
+  await expect(page.locator("article [data-receive]")).toBeVisible();
+  await page.screenshot({
+    path: "test-results/drop-panel.png",
+    animations: "disabled",
+  });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator("[data-receive]")).toHaveCount(0);
+  const payload = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["sample"], "example.png", { type: "image/png" }));
+    return data;
+  });
+  await page
+    .locator("aside")
+    .dispatchEvent("dragover", { dataTransfer: payload });
+  await expect(page.locator("aside")).toHaveAttribute("data-receive", "true");
+  await page
+    .locator("aside")
+    .dispatchEvent("dragleave", { dataTransfer: payload });
+  await expect(page.locator("[data-receive]")).toHaveCount(0);
 });

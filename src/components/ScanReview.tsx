@@ -58,6 +58,7 @@ function DirectPreview({ file }: { file: File }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element -- The temporary object URL belongs to this browser.
     <img
+      draggable={false}
       ref={ref}
       alt="補正結果（画像のみ）"
       style={{

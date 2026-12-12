@@ -127,6 +127,7 @@ export default function FilePreview({
           <audio controls src={url} onError={() => fail(true)} />
         ) : (
           <img
+            draggable={false}
             src={url}
             alt={pdf ? index + 1 + "ページ目" : file.name}
             onError={() => fail(true)}

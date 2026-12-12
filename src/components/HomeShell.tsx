@@ -92,7 +92,22 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
     scan = useRef<Receiver>(null);
   const [destination, choose] = useState<AppTab>(initialTab);
   const [share, enableShare] = useState(false);
-  const [over, highlight] = useState(false);
+  const externalTarget = useRef<HTMLElement | null>(null);
+  function highlight(target: HTMLElement | null) {
+    if (externalTarget.current === target) return;
+    externalTarget.current?.removeAttribute("data-receive");
+    if (target) target.dataset.receive = "true";
+    externalTarget.current = target;
+  }
+  function destinationAt(el: Element) {
+    return (
+      el.closest<HTMLElement>("[data-drop]") ??
+      el
+        .closest("main")
+        ?.querySelector<HTMLElement>("article > [data-drop]:not([hidden])") ??
+      null
+    );
+  }
   const active = files.filter((f) => selected.includes(f));
   useEffect(() => {
     const timer = requestAnimationFrame(() =>
@@ -250,12 +265,11 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
     select([next]);
   }
   function drop(e: React.DragEvent) {
+    highlight(null);
     if (!e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
     e.stopPropagation();
-    highlight(false);
-    const dest = (e.target as Element).closest<HTMLElement>("[data-drop]")
-      ?.dataset.drop;
+    const dest = destinationAt(e.target as Element)?.dataset.drop;
     const batch = Array.from(e.dataTransfer.files);
     send(async () => batch, dest ?? tab);
   }
@@ -263,15 +277,25 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
     <Transfer.Provider value={{ drag, send }}>
       <main
         className="studio"
+        onDragStartCapture={(e) => {
+          // Internal transfers use pointer capture. Never re-import a preview as a dropped file.
+          if (
+            (e.target as Element).closest(
+              "img, canvas, .thumb, .grip, .page-grip",
+            )
+          )
+            e.preventDefault();
+        }}
+        onDragEnd={() => highlight(null)}
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes("Files")) {
             e.preventDefault();
-            highlight(true);
+            highlight(destinationAt(e.target as Element));
           }
         }}
         onDragLeave={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node))
-            highlight(false);
+            highlight(null);
         }}
         onDropCapture={drop}
       >
@@ -414,7 +438,7 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
                         <Ellipsis size={20} />
                       </button>
                       <div popover="auto" id="file-actions" className="actions">
-                        <h3>{active.length}件を操作</h3>
+                        <h3>{active.length}件を選択中</h3>
                         <div className="send">
                           <Choice
                             aria-label="開く機能"
@@ -520,7 +544,7 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
               </>
             )}
           </aside>
-          <article className={over ? "hovering" : ""}>
+          <article>
             {busy && (
               <div className="loading-edge" role="status" aria-label="準備中" />
             )}

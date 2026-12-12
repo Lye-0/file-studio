@@ -199,11 +199,6 @@ body {
   user-select: none;
   -webkit-touch-callout: none;
 }
-.hovering {
-  outline: 3px solid #3675d5 !important;
-  outline-offset: -3px;
-  border-radius: 12px;
-}
 .tools {
   gap: 2px;
   justify-content: space-between;
