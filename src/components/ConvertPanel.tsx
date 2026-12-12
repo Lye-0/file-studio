@@ -1,4 +1,7 @@
 "use client";
+import MorphX from "./MorphX";
+import Intake from "./Intake";
+import OutputActions from "./OutputActions";
 import { useFeedback } from "./Feedback";
 import ArrowProgress from "./ArrowProgress";
 import { formatBytes } from "@/lib/utils/formatBytes";
@@ -13,21 +16,15 @@ import {
 import {
   FileOutput,
   LoaderCircle,
-  GripVertical,
   ChevronDown,
   Layers,
   CircleAlert,
-  Download,
   Plus,
-  UploadCloud,
-  X,
-  Repeat2,
 } from "lucide-react";
 import { Transfer, type Receiver } from "./Transfer";
 import { getTargets, getExt, normalizeExt } from "@/lib/formats";
 import { convertFile } from "@/lib/convert";
-import { asFile, message, pdfImages, stem, zipFiles } from "@/lib/workspace";
-import { downloadBlob } from "@/lib/utils/download";
+import { asFile, message, pdfImages, stem } from "@/lib/workspace";
 
 function formats(f: File) {
   const ext = normalizeExt(getExt(f.name));
@@ -42,6 +39,7 @@ type Job = {
   progress?: number;
 };
 export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
+  const [excluded, exclude] = useState<Set<File>>(new Set());
   const [jobs, set] = useState<Job[]>([]);
   const { ask, notify } = useFeedback();
   const api = useContext(Transfer)!;
@@ -63,6 +61,7 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
     set((list) => list.map((j) => (j.file === file ? { ...j, ...patch } : j)));
   }
   async function run(list: Job[]) {
+    exclude(new Set());
     start(true);
     stop.current = false;
     const results: File[] = [];
@@ -94,8 +93,7 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
         }
       }
       if (results.length) {
-        api.add(results);
-        notify(results.length + "件の変換結果をファイルに追加しました");
+        notify(results.length + "件の変換が完了しました");
       }
     } finally {
       start(false);
@@ -106,7 +104,34 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
         jobs.every((j) => formats(j.file).includes(t)),
       )
     : [];
-  const results = jobs.flatMap((j) => j.output ?? []);
+  const all = jobs.flatMap((j) => j.output ?? []);
+  const results =
+    all.length === 1 ? all : all.filter((file) => !excluded.has(file));
+  function resultRow(file: File, thumb = false) {
+    return (
+      <label className="line output-line" key={file.name}>
+        {all.length > 1 && (
+          <input
+            type="checkbox"
+            aria-label={file.name + " を出力"}
+            checked={!excluded.has(file)}
+            onChange={() =>
+              exclude((prev) => {
+                const next = new Set(prev);
+                if (next.has(file)) next.delete(file);
+                else next.add(file);
+                return next;
+              })
+            }
+          />
+        )}
+        {thumb && <Thumbnail file={file} />}
+        <b title={file.name}>{file.name}</b>
+        <small>{formatBytes(file.size)}</small>
+      </label>
+    );
+  }
+
   return (
     <section className="board">
       <div className="line">
@@ -134,21 +159,7 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
         }}
       />
       {!jobs.length ? (
-        <button className="drop-area" onClick={() => picker.current?.click()}>
-          <span className="art">
-            <span>JPG</span>
-            <span>PDF</span>
-            <i>
-              <Repeat2 size={35} />
-            </i>
-          </span>
-          <strong>ファイルをドロップ</strong>
-          <small>画像・音声・PDF をまとめて変換できます</small>
-          <span className="primary">
-            <UploadCloud size={19} />
-            ファイルを選択
-          </span>
-        </button>
+        <Intake kind="convert" pick={() => picker.current?.click()} />
       ) : (
         <>
           {jobs.length > 1 && !!common.length && (
@@ -194,7 +205,7 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
                     disabled={busy}
                     onClick={() => set(jobs.filter((j) => j.file !== file))}
                   >
-                    <X size={17} />
+                    <MorphX size={17} />
                   </button>
                 </div>
                 <div className="flow">
@@ -289,33 +300,18 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
                     再試行
                   </button>
                 )}
-                {output?.map((f) => (
-                  <div key={f.name} className="line output-line">
-                    <button
-                      className="grip"
-                      aria-label={f.name + " をドラッグして開く"}
-                      onPointerDown={(e) =>
-                        api.drag(e, async () => [f], f.name)
-                      }
-                      onClick={(e) => {
-                        if (!e.detail) api.add([f]);
-                      }}
-                    >
-                      <GripVertical size={19} />
-                    </button>
-                    {output.length > 1 && <Thumbnail file={f} />}
-                    <b title={f.name}>{f.name}</b>
-                    <small>{formatBytes(f.size)}</small>
-                    <button
-                      className="tool"
-                      aria-label={f.name + " を保存"}
-                      onClick={() => downloadBlob(f, f.name)}
-                    >
-                      <Download size={17} />
-                      保存
-                    </button>
+                {output?.length ? (
+                  <div className="job-results">
+                    {output.length === 1 ? (
+                      resultRow(output[0])
+                    ) : (
+                      <details>
+                        <summary>{output.length}件の変換結果</summary>
+                        {output.map((f) => resultRow(f, true))}
+                      </details>
+                    )}
                   </div>
-                ))}
+                ) : null}
               </div>
             );
           })}
@@ -331,9 +327,6 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
             )}
             {results.length > 1 && (
               <>
-                <button className="tool" onClick={() => zipFiles(results)}>
-                  ZIP保存
-                </button>
                 {results.every((f) =>
                   [
                     "png",
@@ -356,6 +349,30 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
               </>
             )}
           </div>
+          {!busy && all.length > 1 && (
+            <div className="line">
+              <small>
+                {all.length}件中 {results.length}件を出力
+              </small>
+              <button
+                className="link"
+                onClick={() =>
+                  exclude(
+                    results.length === all.length ? new Set(all) : new Set(),
+                  )
+                }
+              >
+                {results.length === all.length ? "すべて解除" : "すべて選択"}
+              </button>
+            </div>
+          )}
+          {!busy && all.length > 0 && (
+            <OutputActions
+              source={async () => results}
+              count={results.length}
+              disabled={!results.length}
+            />
+          )}
         </>
       )}
     </section>

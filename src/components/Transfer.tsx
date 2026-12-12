@@ -9,20 +9,26 @@ export const Transfer = createContext<{
     title: string,
     item?: File,
   ) => void;
-  send: (source: Source, goal?: string) => void;
-  add: (files: File[]) => void;
+  send: (source: Source, goal: string) => void;
 } | null>(null);
-export function Result({ source }: { source: Source }) {
+export function Result({
+  source,
+  disabled,
+}: {
+  source: Source;
+  disabled?: boolean;
+}) {
   const api = useContext(Transfer)!;
   return (
     <button
       type="button"
+      disabled={disabled}
       className="grip result-grip"
-      title="ファイル一覧やタブへドラッグ"
-      aria-label="結果をドラッグ、Enterで一覧へ"
+      title="タップで一覧に追加・ドラッグで別のタブへ"
+      aria-label="ファイル一覧に追加、またはドラッグして別のタブへ"
       onPointerDown={(e) => api.drag(e, source, "編集結果")}
       onClick={(e) => {
-        if (!e.detail) api.send(source);
+        if (!e.detail) api.send(source, "shelf");
       }}
     >
       <GripVertical size={19} />

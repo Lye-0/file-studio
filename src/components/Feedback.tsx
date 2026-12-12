@@ -1,3 +1,4 @@
+import MorphX from "./MorphX";
 import {
   useState,
   useEffect,
@@ -7,7 +8,7 @@ import {
   useContext,
   type ReactNode,
 } from "react";
-import { Check, X, Info } from "lucide-react";
+import { Check, Info } from "lucide-react";
 import { getPdfjs } from "@/lib/utils/pdfjs";
 import { renderThumbnail } from "@/lib/pagePreview";
 
@@ -33,40 +34,84 @@ export function useFeedback() {
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [question, set] = useState<Request | null>(null);
-  const [toast, show] = useState<{ message: string } | null>(null);
+  const [toasts, show] = useState<{ message: string; id: number }[]>([]);
+  const sequence = useRef(0);
+  function dismiss(id: number) {
+    show((items) => items.filter((item) => item.id !== id));
+  }
+
   const ask: Ask = (q) => new Promise((resolve) => set({ ...q, resolve }));
   function finish(value: string | null) {
     question?.resolve(value);
     set(null);
   }
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => show(null), 4500);
-    return () => clearTimeout(timer);
-  }, [toast]);
+
   return (
     <Feedback.Provider
       value={{
         ask,
         notify: (message) => {
-          if (message) show({ message });
+          if (message) {
+            const id = ++sequence.current;
+            show((items) =>
+              [
+                { message, id },
+                ...items.filter((t) => t.message !== message),
+              ].slice(0, 3),
+            );
+          }
         },
       }}
     >
       {children}
       <div className="studio feedback">
-        {toast && (
-          <div className="flash-note" role="status">
-            <Info size={17} />
-            <span>{toast.message}</span>
-            <button aria-label="通知を閉じる" onClick={() => show(null)}>
-              <X size={17} />
-            </button>
-          </div>
-        )}
+        {toasts.map((t, i) => (
+          <Toast
+            key={t.id}
+            message={t.message}
+            layer={i}
+            dismiss={() => dismiss(t.id)}
+          />
+        ))}
         {question && <Popup q={question} finish={finish} />}
       </div>
     </Feedback.Provider>
+  );
+}
+function Toast({
+  message,
+  dismiss,
+  layer,
+}: {
+  message: string;
+  dismiss: () => void;
+  layer: number;
+}) {
+  const current = useRef(dismiss);
+  useLayoutEffect(() => {
+    current.current = dismiss;
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => current.current(), 4500);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div
+      className="flash-note"
+      role="status"
+      inert={layer > 0}
+      style={{
+        zIndex: 120 - layer,
+        translate: "0 " + layer * 6 + "px",
+        scale: 1 - 0.05 * layer,
+      }}
+    >
+      <Info size={17} />
+      <span>{message}</span>
+      <button aria-label="通知を閉じる" onClick={dismiss}>
+        <MorphX size={17} />
+      </button>
+    </div>
   );
 }
 function Popup({
@@ -166,7 +211,7 @@ function Popup({
             aria-label="閉じる"
             onClick={() => finish(null)}
           >
-            <X size={19} />
+            <MorphX size={19} />
           </button>
         </div>
         {q.description && <p>{q.description}</p>}

@@ -36,7 +36,7 @@ export async function composePdf(
   orientation = "auto",
 ) {
   if (files.length === 1 && category(files[0]) === "pdf") return files[0];
-  const out = await PDFDocument.create();
+  const out = await PDFDocument.create({updateMetadata:false});
   for (const file of files) {
     if (category(file) === "pdf") {
       const doc = await PDFDocument.load(await file.arrayBuffer());

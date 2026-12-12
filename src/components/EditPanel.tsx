@@ -1,17 +1,18 @@
 "use client";
+import Intake from "./Intake";
 import { useFeedback } from "./Feedback";
 import { useImperativeHandle, useContext, type Ref } from "react";
-import { Result, Transfer, type Receiver } from "./Transfer";
+import { Transfer, type Receiver } from "./Transfer";
 import { asFile } from "@/lib/workspace";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Slider from "@/components/Slider";
 import FileInputIcon from "@/components/FileInputIcon";
-import FileActionButtons from "@/components/FileActionButtons";
+import OutputActions from "./OutputActions";
 import { convertFile, type ConvertOpts } from "@/lib/convert";
 import { getCategory, getExt, normalizeExt } from "@/lib/formats";
 import { formatBytes } from "@/lib/utils/formatBytes";
-import { triggerDownload } from "@/lib/utils/download";
+
 import { useLatest } from "@/lib/hooks/useLatest";
 
 type ResizeMode = "percent" | "pixels";
@@ -102,15 +103,17 @@ function getOutputKey(file: File, target: string, opts: ConvertOpts) {
   ]);
 }
 
-const ACTIVE_BTN = "bg-green-50 text-green-700 border border-green-200";
+const ACTIVE_BTN = "bg-blue-50 text-blue-700 border border-blue-200";
 const INACTIVE_BTN =
   "bg-gray-50 text-gray-600 border border-gray-200 hover:bg-gray-100";
 
 function FileInfoRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between text-xs">
-      <span className="text-gray-400">{label}</span>
-      <span className="text-right text-gray-700">{value}</span>
+    <div className="flex min-w-0 gap-2 items-center justify-between text-xs">
+      <span className="shrink-0 text-gray-400">{label}</span>
+      <span title={value} className="min-w-0 truncate text-right text-gray-700">
+        {value}
+      </span>
     </div>
   );
 }
@@ -129,8 +132,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [finalGenerating, setFinalGenerating] = useState(false);
   const [finalProgress, setFinalProgress] = useState(0);
-  const [actionBusy, setActionBusy] = useState(false);
-  const [showActionProgress, setShowActionProgress] = useState(false);
 
   const [target, setTarget] = useState("png");
   const [resizeMode, setResizeMode] = useState<ResizeMode>("percent");
@@ -152,7 +153,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
   const sourceUrlRef = useRef<string | null>(null);
   const editedUrlRef = useRef<string | null>(null);
   const editedBlobRef = useRef<Blob | null>(null);
-  const downloadUrlRef = useRef<string | null>(null);
 
   const fileRef = useRef<File | null>(null);
   const targetRef = useLatest(target);
@@ -241,11 +241,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
     setEditedUrl(url);
   }
 
-  function setDownloadUrlValue(url: string) {
-    revokeRef(downloadUrlRef);
-    downloadUrlRef.current = url;
-  }
-
   function getCurrentOptions(): ConvertOpts {
     return {
       scalePct:
@@ -287,7 +282,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
     finalPromiseKeyRef.current = "";
     finalPromiseRef.current = null;
     editedBlobRef.current = null;
-    setDownloadUrlValue("");
     setEditedSize(null);
     setFinalProgress(0);
     setFinalGenerating(false);
@@ -300,7 +294,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
     finalVersionRef.current += 1;
     setEditedUrlValue("");
     setEditedSize(null);
-    setDownloadUrlValue("");
     setError("");
     setPreviewLoading(false);
     setFinalGenerating(false);
@@ -330,7 +323,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
 
     editedBlobRef.current = blob;
     finalKeyRef.current = key;
-    setDownloadUrlValue(URL.createObjectURL(blob));
     setEditedSize(blob.size);
     setFinalProgress(1);
     return true;
@@ -378,10 +370,7 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
     }
   }
 
-  async function ensureFinalBlob(
-    showProgress: boolean,
-    requestedVersion?: number,
-  ) {
+  async function ensureFinalBlob(requestedVersion?: number) {
     const f = fileRef.current;
     if (!f) throw new Error("画像を選択してください。");
 
@@ -395,13 +384,11 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
     }
 
     if (finalPromiseRef.current && finalPromiseKeyRef.current === key) {
-      if (showProgress) setShowActionProgress(true);
       return await finalPromiseRef.current;
     }
 
     setFinalGenerating(true);
     setFinalProgress(0);
-    if (showProgress) setShowActionProgress(true);
 
     const promise = convertFile(f, currentTarget, options, (progress) => {
       if (version === finalVersionRef.current) {
@@ -456,7 +443,7 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
     if (!DIRECT_PREVIEW_TARGETS.has(currentTarget)) {
       finalTimerRef.current = window.setTimeout(() => {
         finalTimerRef.current = null;
-        void ensureFinalBlob(false, finalVersion).catch(() => {});
+        void ensureFinalBlob(finalVersion).catch(() => {});
       }, FINAL_DEBOUNCE_MS);
     }
   }
@@ -485,7 +472,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
       clearFinalTimer();
       revokeRef(sourceUrlRef);
       revokeRef(editedUrlRef);
-      revokeRef(downloadUrlRef);
     };
   }, []);
 
@@ -591,58 +577,6 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
     }
   }
 
-  async function handleDownload() {
-    const f = fileRef.current;
-    if (!f) return;
-
-    const options = getCurrentOptions();
-    const key = getOutputKey(f, targetRef.current, options);
-
-    if (
-      editedBlobRef.current &&
-      finalKeyRef.current === key &&
-      downloadUrlRef.current
-    ) {
-      triggerDownload(downloadUrlRef.current, outName, false);
-      return;
-    }
-
-    setActionBusy(true);
-    setShowActionProgress(true);
-    setError("");
-
-    try {
-      await ensureFinalBlob(true);
-      if (downloadUrlRef.current) {
-        triggerDownload(downloadUrlRef.current, outName, false);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "変換に失敗しました。");
-    } finally {
-      setActionBusy(false);
-      window.setTimeout(() => setShowActionProgress(false), 150);
-    }
-  }
-
-  async function handleShare() {
-    setActionBusy(true);
-    setError("");
-
-    try {
-      const blob = await ensureFinalBlob(false);
-      const { shareFile } = await import("@/lib/utils/share");
-      const { ok, cancelled } = await shareFile(blob, outName);
-      if (cancelled) return;
-      if (!ok) setError("このファイルを共有できませんでした。");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "共有に失敗しました。");
-    } finally {
-      setActionBusy(false);
-    }
-  }
-
-  const getShareBlob = useCallback(() => editedBlobRef.current, []);
-
   function handleSourceClick() {
     fileInputRef.current?.click();
   }
@@ -670,7 +604,7 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
   }
 
   return (
-    <section className="mx-auto w-full max-w-4xl px-4 py-6">
+    <section className={file ? "mx-auto w-full max-w-4xl px-4 py-6" : "board"}>
       <input
         ref={fileInputRef}
         type="file"
@@ -683,352 +617,350 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
         }}
       />
 
-      {queue.length > 1 && (
-        <label>
-          編集する画像{" "}
-          <select
-            value={queue.indexOf(file!)}
-            onChange={async (e) => {
-              const next = queue[Number(e.target.value)];
-              if (
-                await ask({
-                  title: "画像を切り替えますか？",
-                  description: "現在の編集設定はリセットされます。",
-                  action: "切り替える",
-                })
-              )
-                handleFile(next);
-            }}
-          >
-            {queue.map((f, i) => (
-              <option key={i} value={i}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <div className={file ? "grid gap-4 sm:grid-cols-2" : "empty-editor"}>
-        <div className="order-1 rounded-2xl border border-gray-200 bg-white p-5">
-          <h3 className="text-sm font-semibold text-gray-700">元画像</h3>
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={handleSourceClick}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") handleSourceClick();
-            }}
-            onDragEnter={handleSourceDragEnter}
-            onDragOver={(e) => e.preventDefault()}
-            onDragLeave={handleSourceDragLeave}
-            onDrop={handleSourceDrop}
-            onMouseEnter={() => file && setSourceHover(true)}
-            onMouseLeave={() => setSourceHover(false)}
-            className={`relative mt-3 flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl transition ${
-              sourceDrag
-                ? "border-2 border-green-400 bg-green-50"
-                : "border-2 border-transparent bg-gray-50 hover:border-gray-200"
-            } ${!file ? "aspect-[4/3] sm:aspect-video" : "aspect-video"}`}
-          >
-            {sourcePreviewLoading ? (
-              <span className="pointer-events-none text-sm text-gray-400">
-                プレビュー生成中…
-              </span>
-            ) : sourcePreviewUrl ? (
-              <>
-                <img
-                  src={sourcePreviewUrl}
-                  alt="元画像プレビュー"
-                  onLoad={handleOriginalImageLoad}
-                  onError={createConvertedSourcePreview}
-                  className="pointer-events-none max-h-full max-w-full object-contain"
-                />
-                {sourceHover && !sourceDrag && (
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30 transition-opacity">
-                    <span className="rounded-lg bg-white/90 px-4 py-2 text-sm font-medium text-gray-700 shadow-sm">
-                      画像を変更
-                    </span>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="pointer-events-none flex flex-col items-center gap-2 text-gray-400">
-                <FileInputIcon className="h-10 w-10 sm:h-12 sm:w-12" />
-                <span className="text-sm">画像を選択</span>
-                <span className="text-xs">またはここにドロップ</span>
-              </div>
-            )}
-            <div
-              className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity ${
-                sourceDrag ? "opacity-100" : "opacity-0"
-              }`}
-            >
-              <span className="rounded-lg bg-green-100 px-4 py-2 text-sm font-medium text-green-700">
-                ここにドロップ
-              </span>
-            </div>
-          </div>
-          {file && (
-            <div className="mt-2 space-y-1 sm:mt-3 sm:space-y-1.5">
-              <FileInfoRow label="ファイル名" value={file.name} />
-              <FileInfoRow label="形式" value={normalizedExt.toUpperCase()} />
-              <FileInfoRow
-                label="画像サイズ"
-                value={
-                  sourceWidth && sourceHeight
-                    ? `${sourceWidth} × ${sourceHeight}px`
-                    : "—"
-                }
-              />
-              <FileInfoRow
-                label="ファイルサイズ"
-                value={formatBytes(file.size)}
-              />
-            </div>
-          )}
-        </div>
-
-        <div className="order-3 rounded-2xl border border-gray-200 bg-white p-5">
-          <h3 className="text-sm font-semibold text-gray-700">編集後</h3>
-          <div
-            className={`relative mt-3 flex items-center justify-center overflow-hidden rounded-xl bg-gray-50 ${
-              editedUrl ? "aspect-video" : "aspect-[4/3] sm:aspect-video"
-            }`}
-          >
-            {editedUrl ? (
-              <img
-                src={editedUrl}
-                alt="編集後プレビュー"
-                onError={() =>
-                  setError(
-                    "編集後の画像を表示できませんでした。別の形式を試してください。",
+      {!file ? (
+        <>
+          <h2>画像編集</h2>
+          <Intake kind="edit" pick={handleSourceClick} />
+        </>
+      ) : (
+        <>
+          {queue.length > 1 && (
+            <label>
+              編集する画像{" "}
+              <select
+                value={queue.indexOf(file!)}
+                onChange={async (e) => {
+                  const next = queue[Number(e.target.value)];
+                  if (
+                    await ask({
+                      title: "画像を切り替えますか？",
+                      description: "現在の編集設定はリセットされます。",
+                      action: "切り替える",
+                    })
                   )
-                }
-                className={`max-h-full max-w-full object-contain transition-opacity ${
-                  previewLoading ? "opacity-50" : "opacity-100"
-                }`}
-              />
-            ) : (
-              <span className="text-sm text-gray-400">編集後のプレビュー</span>
-            )}
-            {previewLoading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-white/60">
-                <span className="text-sm text-gray-500">更新中…</span>
-              </div>
-            )}
-          </div>
-          <div className="mt-3 space-y-1.5">
-            <FileInfoRow label="ファイル名" value={outName} />
-            <FileInfoRow label="形式" value={target.toUpperCase()} />
-            <FileInfoRow
-              label="画像サイズ"
-              value={`${outDim.w} × ${outDim.h}px`}
-            />
-            <FileInfoRow
-              label="ファイルサイズ"
-              value={
-                editedSize !== null
-                  ? formatBytes(editedSize)
-                  : file
-                    ? "計算中…"
-                    : "—"
-              }
-            />
-          </div>
-          <div className="mt-4 result-row">
-            {file && (
-              <Result
-                source={async () => [
-                  asFile(await ensureFinalBlob(true), outName),
-                ]}
-              />
-            )}
-            <FileActionButtons
-              onDownload={handleDownload}
-              onShare={handleShare}
-              getShareBlob={getShareBlob}
-              filename={outName}
-              disabled={!file || actionBusy}
-              onError={setError}
-              progress={finalProgress}
-              showProgress={showActionProgress}
-            />
-          </div>
-        </div>
-
-        <div className="order-2 rounded-2xl border border-gray-200 bg-white p-5 sm:row-span-2">
-          <h3 className="text-sm font-semibold text-gray-700">編集設定</h3>
-
-          <div className="mt-4 border-t border-gray-100 pt-4">
-            <h4 className="text-xs font-medium tracking-wide text-gray-600 uppercase">
-              出力形式
-            </h4>
-            <div className="mt-2">
-              <select
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-                className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm"
+                    handleFile(next);
+                }}
               >
-                {targets.map((t) => (
-                  <option key={t} value={t}>
-                    {t.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="mt-4 border-t border-gray-100 pt-4">
-            <h4 className="text-xs font-medium tracking-wide text-gray-600 uppercase">
-              画像サイズ
-            </h4>
-            <div className="mt-2">
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setResizeMode("percent")}
-                  className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium ${
-                    resizeMode === "percent" ? ACTIVE_BTN : INACTIVE_BTN
-                  }`}
-                >
-                  %
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setResizeMode("pixels")}
-                  className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium ${
-                    resizeMode === "pixels" ? ACTIVE_BTN : INACTIVE_BTN
-                  }`}
-                >
-                  px指定
-                </button>
-              </div>
-              <div className="mt-3 ml-4 border-l-2 border-gray-200 pl-4">
-                {resizeMode === "percent" ? (
-                  <Slider
-                    id="scale-slider"
-                    label="サイズ"
-                    labelClassName="select-none text-[10px] text-gray-600 sm:text-xs"
-                    value={scalePct}
-                    min={10}
-                    max={200}
-                    onChange={setScalePct}
-                    suffix="%"
-                  >
-                    {sourceWidth && sourceHeight && (
-                      <div className="mt-2 flex items-center justify-center gap-2 text-xs text-gray-400">
-                        <span>
-                          {sourceWidth} × {sourceHeight}px
-                        </span>
-                        <span className="text-green-600">→</span>
-                        <span className="font-medium text-gray-700">
-                          {outDim.w} × {outDim.h}px
-                        </span>
-                      </div>
-                    )}
-                  </Slider>
-                ) : (
-                  <div className="flex flex-col gap-4">
-                    <div>
-                      <span className="text-[10px] text-gray-600 sm:text-xs">
-                        幅
-                      </span>
-                      <input
-                        value={width}
-                        onChange={(e) => handleWidthChange(e.target.value)}
-                        inputMode="numeric"
-                        placeholder="例: 1200"
-                        className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-gray-600 sm:text-xs">
-                        高さ
-                      </span>
-                      <input
-                        value={height}
-                        onChange={(e) => handleHeightChange(e.target.value)}
-                        inputMode="numeric"
-                        placeholder="例: 800"
-                        className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm"
-                      />
-                    </div>
-                    <label className="flex items-center gap-2 text-sm text-gray-600">
-                      <input
-                        type="checkbox"
-                        checked={keepAspect}
-                        onChange={(e) => setKeepAspect(e.target.checked)}
-                      />
-                      縦横比を固定
-                    </label>
-                    {sourceWidth && sourceHeight && (
-                      <div className="flex items-center justify-center gap-2 text-xs text-gray-400">
-                        <span>
-                          {sourceWidth} × {sourceHeight}px
-                        </span>
-                        <span className="text-green-600">→</span>
-                        <span className="font-medium text-gray-700">
-                          {outDim.w} × {outDim.h}px
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-4 border-t border-gray-100 pt-4">
-            <label className="line">
-              回転
-              <select
-                aria-label="回転"
-                value={rotate}
-                onChange={(e) => handleRotate(+e.target.value)}
-              >
-                {[0, 90, 180, 270].map((r) => (
-                  <option key={r} value={r}>
-                    {r}°
+                {queue.map((f, i) => (
+                  <option key={i} value={i}>
+                    {f.name}
                   </option>
                 ))}
               </select>
             </label>
-            <div className="inline-tools mt-2">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={flipX}
-                  onChange={() => setFlipX((v) => !v)}
-                />{" "}
-                左右反転
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={flipY}
-                  onChange={() => setFlipY((v) => !v)}
-                />{" "}
-                上下反転
-              </label>
+          )}
+          <div className={file ? "grid gap-4 sm:grid-cols-2" : "empty-editor"}>
+            <div className="order-1 rounded-2xl border border-gray-200 bg-white p-5">
+              <h3 className="text-sm font-semibold text-gray-700">元画像</h3>
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={handleSourceClick}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") handleSourceClick();
+                }}
+                onDragEnter={handleSourceDragEnter}
+                onDragOver={(e) => e.preventDefault()}
+                onDragLeave={handleSourceDragLeave}
+                onDrop={handleSourceDrop}
+                onMouseEnter={() => file && setSourceHover(true)}
+                onMouseLeave={() => setSourceHover(false)}
+                className={`relative mt-3 flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl transition ${
+                  sourceDrag
+                    ? "border-2 border-blue-400 bg-blue-50"
+                    : "border-2 border-transparent bg-gray-50 hover:border-gray-200"
+                } ${!file ? "aspect-[4/3] sm:aspect-video" : "aspect-video"}`}
+              >
+                {sourcePreviewLoading ? (
+                  <span className="pointer-events-none text-sm text-gray-400">
+                    プレビュー生成中…
+                  </span>
+                ) : sourcePreviewUrl ? (
+                  <>
+                    <img
+                      src={sourcePreviewUrl}
+                      alt="元画像プレビュー"
+                      onLoad={handleOriginalImageLoad}
+                      onError={createConvertedSourcePreview}
+                      className="pointer-events-none max-h-full max-w-full object-contain"
+                    />
+                    {sourceHover && !sourceDrag && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30 transition-opacity">
+                        <span className="rounded-lg bg-white/90 px-4 py-2 text-sm font-medium text-gray-700 shadow-sm">
+                          画像を変更
+                        </span>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="pointer-events-none flex flex-col items-center gap-2 text-gray-400">
+                    <FileInputIcon className="h-10 w-10 sm:h-12 sm:w-12" />
+                    <span className="text-sm">画像を選択</span>
+                    <span className="text-xs">またはここにドロップ</span>
+                  </div>
+                )}
+                <div
+                  className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity ${
+                    sourceDrag ? "opacity-100" : "opacity-0"
+                  }`}
+                >
+                  <span className="rounded-lg bg-blue-100 px-4 py-2 text-sm font-medium text-blue-700">
+                    ここにドロップ
+                  </span>
+                </div>
+              </div>
+              {file && (
+                <div className="mt-2 space-y-1 sm:mt-3 sm:space-y-1.5">
+                  <FileInfoRow label="ファイル名" value={file.name} />
+                  <FileInfoRow
+                    label="形式"
+                    value={normalizedExt.toUpperCase()}
+                  />
+                  <FileInfoRow
+                    label="画像サイズ"
+                    value={
+                      sourceWidth && sourceHeight
+                        ? `${sourceWidth} × ${sourceHeight}px`
+                        : "—"
+                    }
+                  />
+                  <FileInfoRow
+                    label="ファイルサイズ"
+                    value={formatBytes(file.size)}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="order-3 rounded-2xl border border-gray-200 bg-white p-5">
+              <h3 className="text-sm font-semibold text-gray-700">編集後</h3>
+              <div className="relative mt-3 flex items-center justify-center overflow-hidden rounded-xl bg-gray-50 aspect-video">
+                {editedUrl ? (
+                  <img
+                    src={editedUrl}
+                    alt="編集後プレビュー"
+                    onError={() =>
+                      setError(
+                        "編集後の画像を表示できませんでした。別の形式を試してください。",
+                      )
+                    }
+                    className={`max-h-full max-w-full object-contain transition-opacity ${
+                      previewLoading ? "opacity-50" : "opacity-100"
+                    }`}
+                  />
+                ) : (
+                  <span className="text-sm text-gray-400">
+                    編集後のプレビュー
+                  </span>
+                )}
+                {previewLoading && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-white/60">
+                    <span className="text-sm text-gray-500">更新中…</span>
+                  </div>
+                )}
+              </div>
+              <div className="mt-3 space-y-1.5">
+                <FileInfoRow label="ファイル名" value={outName} />
+                <FileInfoRow label="形式" value={target.toUpperCase()} />
+                <FileInfoRow
+                  label="画像サイズ"
+                  value={`${outDim.w} × ${outDim.h}px`}
+                />
+                <FileInfoRow
+                  label="ファイルサイズ"
+                  value={
+                    editedSize !== null
+                      ? formatBytes(editedSize)
+                      : file
+                        ? "計算中…"
+                        : "—"
+                  }
+                />
+              </div>
+              {file && (
+                <OutputActions
+                  source={async () => [
+                    asFile(await ensureFinalBlob(), outName),
+                  ]}
+                  progress={finalProgress}
+                />
+              )}
+            </div>
+
+            <div className="order-2 rounded-2xl border border-gray-200 bg-white p-5 sm:row-span-2">
+              <h3 className="text-sm font-semibold text-gray-700">編集設定</h3>
+
+              <div className="mt-4 border-t border-gray-100 pt-4">
+                <h4 className="text-xs font-medium tracking-wide text-gray-600 uppercase">
+                  出力形式
+                </h4>
+                <div className="mt-2">
+                  <select
+                    value={target}
+                    onChange={(e) => setTarget(e.target.value)}
+                    className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm"
+                  >
+                    {targets.map((t) => (
+                      <option key={t} value={t}>
+                        {t.toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="mt-4 border-t border-gray-100 pt-4">
+                <h4 className="text-xs font-medium tracking-wide text-gray-600 uppercase">
+                  画像サイズ
+                </h4>
+                <div className="mt-2">
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setResizeMode("percent")}
+                      className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium ${
+                        resizeMode === "percent" ? ACTIVE_BTN : INACTIVE_BTN
+                      }`}
+                    >
+                      %
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setResizeMode("pixels")}
+                      className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium ${
+                        resizeMode === "pixels" ? ACTIVE_BTN : INACTIVE_BTN
+                      }`}
+                    >
+                      px指定
+                    </button>
+                  </div>
+                  <div className="mt-3 ml-4 border-l-2 border-gray-200 pl-4">
+                    {resizeMode === "percent" ? (
+                      <Slider
+                        id="scale-slider"
+                        label="サイズ"
+                        labelClassName="select-none text-[10px] text-gray-600 sm:text-xs"
+                        value={scalePct}
+                        min={10}
+                        max={200}
+                        onChange={setScalePct}
+                        suffix="%"
+                      >
+                        {sourceWidth && sourceHeight && (
+                          <div className="mt-2 flex items-center justify-center gap-2 text-xs text-gray-400">
+                            <span>
+                              {sourceWidth} × {sourceHeight}px
+                            </span>
+                            <span className="text-blue-600">→</span>
+                            <span className="font-medium text-gray-700">
+                              {outDim.w} × {outDim.h}px
+                            </span>
+                          </div>
+                        )}
+                      </Slider>
+                    ) : (
+                      <div className="flex flex-col gap-4">
+                        <div>
+                          <span className="text-[10px] text-gray-600 sm:text-xs">
+                            幅
+                          </span>
+                          <input
+                            value={width}
+                            onChange={(e) => handleWidthChange(e.target.value)}
+                            inputMode="numeric"
+                            placeholder="例: 1200"
+                            className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-gray-600 sm:text-xs">
+                            高さ
+                          </span>
+                          <input
+                            value={height}
+                            onChange={(e) => handleHeightChange(e.target.value)}
+                            inputMode="numeric"
+                            placeholder="例: 800"
+                            className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm"
+                          />
+                        </div>
+                        <label className="flex items-center gap-2 text-sm text-gray-600">
+                          <input
+                            type="checkbox"
+                            checked={keepAspect}
+                            onChange={(e) => setKeepAspect(e.target.checked)}
+                          />
+                          縦横比を固定
+                        </label>
+                        {sourceWidth && sourceHeight && (
+                          <div className="flex items-center justify-center gap-2 text-xs text-gray-400">
+                            <span>
+                              {sourceWidth} × {sourceHeight}px
+                            </span>
+                            <span className="text-blue-600">→</span>
+                            <span className="font-medium text-gray-700">
+                              {outDim.w} × {outDim.h}px
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 border-t border-gray-100 pt-4">
+                <label className="line">
+                  回転
+                  <select
+                    aria-label="回転"
+                    value={rotate}
+                    onChange={(e) => handleRotate(+e.target.value)}
+                  >
+                    {[0, 90, 180, 270].map((r) => (
+                      <option key={r} value={r}>
+                        {r}°
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="inline-tools mt-2">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={flipX}
+                      onChange={() => setFlipX((v) => !v)}
+                    />{" "}
+                    左右反転
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={flipY}
+                      onChange={() => setFlipY((v) => !v)}
+                    />{" "}
+                    上下反転
+                  </label>
+                </div>
+              </div>
+              {showQuality && (
+                <div className="mt-4 border-t border-gray-100 pt-4">
+                  <Slider
+                    id="quality-slider"
+                    label="品質"
+                    labelClassName="select-none text-xs font-medium tracking-wide text-gray-600 uppercase"
+                    value={quality}
+                    min={1}
+                    max={100}
+                    onChange={setQuality}
+                    suffix="%"
+                  />
+                </div>
+              )}
             </div>
           </div>
-          {showQuality && (
-            <div className="mt-4 border-t border-gray-100 pt-4">
-              <Slider
-                id="quality-slider"
-                label="品質"
-                labelClassName="select-none text-xs font-medium tracking-wide text-gray-600 uppercase"
-                value={quality}
-                min={1}
-                max={100}
-                onChange={setQuality}
-                suffix="%"
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
+        </>
+      )}
       {previewLoading && !editedUrl && (
         <div className="mt-2 text-center text-xs text-gray-400">
           プレビュー更新中…

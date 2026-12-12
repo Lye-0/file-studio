@@ -1,4 +1,5 @@
 "use client";
+import Intake from "./Intake";
 import { useFeedback } from "./Feedback";
 import { dragPdf } from "./pdfDrag";
 import {
@@ -8,18 +9,16 @@ import {
   Scissors,
   Trash2,
   FilePlus2,
-  Files,
 } from "lucide-react";
 import { useImperativeHandle, useContext, type Ref } from "react";
-import { Result, Transfer, type Receiver } from "./Transfer";
+import { Transfer, type Receiver } from "./Transfer";
 import { asFile } from "@/lib/workspace";
 
-import { useEffect, useRef, useState } from "react";
-import JSZip from "jszip";
+import { useRef, useState } from "react";
+
 import { PDFDocument, degrees } from "pdf-lib";
-import FileActionButtons from "@/components/FileActionButtons";
+import OutputActions from "./OutputActions";
 import { getPdfjs } from "@/lib/utils/pdfjs";
-import { triggerDownload } from "@/lib/utils/download";
 
 /* ── Types ── */
 
@@ -85,7 +84,7 @@ async function readPages(source: File) {
 /* ── Generate PDF bytes from a group ── */
 
 async function generateGroupPdf(group: PdfDocGroup): Promise<Uint8Array> {
-  const out = await PDFDocument.create();
+  const out = await PDFDocument.create({ updateMetadata: false });
   const docs = new Map<File, PDFDocument>();
   for (const p of group.pages) {
     const srcDoc =
@@ -105,6 +104,13 @@ async function generateGroupPdf(group: PdfDocGroup): Promise<Uint8Array> {
 
 /* ── Single PDF group block ── */
 
+async function groupFile(group: PdfDocGroup, index: number, total: number) {
+  const bytes = await generateGroupPdf(group);
+  return asFile(
+    new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
+    getOutputFilename(group, index, total),
+  );
+}
 function PdfGroupBlock({
   group,
   groupIndex,
@@ -132,19 +138,11 @@ function PdfGroupBlock({
 
   setError: (msg: string) => void;
 }) {
-  const api = useContext(Transfer)!;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const { ask } = useFeedback();
-  const [exporting, setExporting] = useState(false);
-  const pdfBlobRef = useRef<Blob | null>(null);
 
   const pages = group.pages;
   const selectedIndex = pages.findIndex((p) => p.id === selectedId);
-
-  // ページが変更されたらPDF blobキャッシュを無効化
-  useEffect(() => {
-    pdfBlobRef.current = null;
-  }, [pages]);
 
   function selectPage(id: string) {
     setSelectedId((prev) => (prev === id ? null : id));
@@ -152,7 +150,7 @@ function PdfGroupBlock({
 
   function rotatePage(direction: 1 | -1) {
     if (selectedIndex < 0) return;
-    pdfBlobRef.current = null;
+
     const next = pages.map((p, i) =>
       i === selectedIndex
         ? { ...p, rotation: (p.rotation + direction * 90 + 360) % 360 }
@@ -176,7 +174,7 @@ function PdfGroupBlock({
         onDelete(group.id);
       return;
     }
-    pdfBlobRef.current = null;
+
     onUpdatePages(
       group.id,
       pages.filter((_, i) => i !== selectedIndex),
@@ -193,64 +191,13 @@ function PdfGroupBlock({
       if (!f) return;
       try {
         const newPages = await readPages(f);
-        api.add([f]);
+
         onUpdatePages(group.id, [...pages, ...newPages]);
       } catch {
         setError("このPDFは現在編集できません");
       }
     };
     input.click();
-  }
-
-  /* ── Download ── */
-
-  async function downloadGroup() {
-    setExporting(true);
-    try {
-      const blob = await getGroupBlob();
-      triggerDownload(
-        URL.createObjectURL(blob),
-        getOutputFilename(group, groupIndex, totalGroups),
-      );
-    } catch {
-      setError("PDFの生成に失敗しました");
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  async function getGroupBlob(): Promise<Blob> {
-    if (pdfBlobRef.current) return pdfBlobRef.current;
-    const bytes = await generateGroupPdf(group);
-    const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
-    pdfBlobRef.current = blob;
-    return blob;
-  }
-
-  async function shareGroup() {
-    setExporting(true);
-    try {
-      const blob = await getGroupBlob();
-      const { shareFile } = await import("@/lib/utils/share");
-      const filename = getOutputFilename(group, groupIndex, totalGroups);
-      const { ok, cancelled } = await shareFile(blob, filename);
-      if (cancelled) return;
-      if (!ok) {
-        setError(
-          "共有の準備ができました。もう一度共有ボタンを押してください。",
-        );
-        return;
-      }
-      setError("");
-    } catch {
-      setError("共有に失敗しました");
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  function getShareBlob() {
-    return pdfBlobRef.current;
   }
 
   return (
@@ -363,23 +310,9 @@ function PdfGroupBlock({
         ))}
       </div>
 
-      <div className="mt-3 result-row">
-        <Result
-          source={async () => [
-            asFile(
-              await getGroupBlob(),
-              getOutputFilename(group, groupIndex, totalGroups),
-            ),
-          ]}
-        />
-        <FileActionButtons
-          onDownload={downloadGroup}
-          onShare={shareGroup}
-          getShareBlob={getShareBlob}
-          filename={getOutputFilename(group, groupIndex, totalGroups)}
-          disabled={exporting || pages.length === 0}
-        />
-      </div>
+      <OutputActions
+        source={async () => [await groupFile(group, groupIndex, totalGroups)]}
+      />
     </div>
   );
 }
@@ -390,8 +323,6 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
   const [groups, setGroups] = useState<PdfDocGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const { notify: setError } = useFeedback();
-  const [downloadingAll, setDownloadingAll] = useState(false);
-  const [downloadingAllPdfs, setDownloadingAllPdfs] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const totalPages = groups.reduce((sum, g) => sum + g.pages.length, 0);
   const hasMultiple = groups.length > 1;
@@ -430,12 +361,6 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
     const batch = Array.from(e.target.files ?? []);
     if (f) api.send(async () => batch, "pdf");
     e.target.value = "";
-  }
-
-  function handleDrop(e: React.DragEvent) {
-    e.preventDefault();
-    const f = e.dataTransfer.files?.[0];
-    if (f) api.send(async () => [f], "pdf");
   }
 
   /* ── Group operations ── */
@@ -522,64 +447,6 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
     });
   }
 
-  /* ── Download all as ZIP ── */
-
-  async function downloadAll() {
-    if (groups.length === 0) return;
-    setDownloadingAll(true);
-    setError("");
-    try {
-      if (groups.length === 1) {
-        const bytes = await generateGroupPdf(groups[0]);
-        const blob = new Blob([new Uint8Array(bytes)], {
-          type: "application/pdf",
-        });
-        triggerDownload(
-          URL.createObjectURL(blob),
-          getOutputFilename(groups[0], 0, 1),
-        );
-        return;
-      }
-      const zip = new JSZip();
-      for (let i = 0; i < groups.length; i++) {
-        const bytes = await generateGroupPdf(groups[i]);
-        zip.file(getOutputFilename(groups[i], i, groups.length), bytes);
-      }
-      const zipBlob = await zip.generateAsync({ type: "blob" });
-      triggerDownload(URL.createObjectURL(zipBlob), "pdf_edited.zip");
-    } catch {
-      setError("一括ダウンロードに失敗しました");
-    } finally {
-      setDownloadingAll(false);
-    }
-  }
-
-  /* ── Download all as individual PDFs ── */
-
-  async function downloadAllPdfs() {
-    if (groups.length === 0) return;
-    setDownloadingAllPdfs(true);
-    setError("");
-    try {
-      for (let i = 0; i < groups.length; i++) {
-        const bytes = await generateGroupPdf(groups[i]);
-        const blob = new Blob([new Uint8Array(bytes)], {
-          type: "application/pdf",
-        });
-        triggerDownload(
-          URL.createObjectURL(blob),
-          getOutputFilename(groups[i], i, groups.length),
-        );
-      }
-    } catch {
-      setError("PDFの生成に失敗しました");
-    } finally {
-      setDownloadingAllPdfs(false);
-    }
-  }
-
-  /* ── Render ── */
-
   return (
     <section className="board pdf-panel">
       <h2>PDF編集</h2>
@@ -593,28 +460,11 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
       />
 
       {groups.length === 0 ? (
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => fileInputRef.current?.click()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ")
-              fileInputRef.current?.click();
-          }}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={handleDrop}
-          className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-gray-300 bg-white py-20 text-gray-400 transition hover:border-green-400 hover:bg-green-50 ${
-            loading ? "pointer-events-none opacity-60" : ""
-          }`}
-        >
-          <Files size={42} strokeWidth={1.5} />
-          <span className="mt-3 text-sm">
-            {loading ? "PDFを読み込んでいます…" : "PDF・画像を選択"}
-          </span>
-          {!loading && (
-            <span className="mt-1 text-xs">またはここにドロップ</span>
-          )}
-        </div>
+        <Intake
+          kind="pdf"
+          pick={() => fileInputRef.current?.click()}
+          disabled={loading}
+        />
       ) : (
         <>
           {/* Global header */}
@@ -655,26 +505,16 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
             ))}
           </div>
 
-          {/* Global download all */}
           {hasMultiple && (
-            <div className="mt-4 flex justify-center gap-2 sm:gap-3">
-              <button
-                type="button"
-                onClick={downloadAll}
-                disabled={downloadingAll || downloadingAllPdfs}
-                className="whitespace-nowrap rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-[12px] font-medium text-gray-700 shadow-sm hover:bg-gray-50 disabled:opacity-40 sm:px-5 sm:py-3 sm:text-sm"
-              >
-                {downloadingAll ? "生成中…" : "ZIPで一括保存"}
-              </button>
-              <button
-                type="button"
-                onClick={downloadAllPdfs}
-                disabled={downloadingAll || downloadingAllPdfs}
-                className="whitespace-nowrap rounded-xl bg-green-600 px-3 py-2.5 text-[12px] font-medium text-white shadow-sm hover:bg-green-700 disabled:opacity-40 sm:px-5 sm:py-3 sm:text-sm"
-              >
-                {downloadingAllPdfs ? "生成中…" : "PDFを一括保存"}
-              </button>
-            </div>
+            <OutputActions
+              count={groups.length}
+              source={async () => {
+                const files: File[] = [];
+                for (const [i, g] of groups.entries())
+                  files.push(await groupFile(g, i, groups.length));
+                return files;
+              }}
+            />
           )}
         </>
       )}

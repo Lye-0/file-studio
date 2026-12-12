@@ -1,4 +1,5 @@
 "use client";
+import Intake from "./Intake";
 import { useEffect, useRef, useState } from "react";
 import {
   Plus,
@@ -37,6 +38,7 @@ import { downloadBlob } from "@/lib/utils/download";
 import { formatBytes } from "@/lib/utils/formatBytes";
 
 import { FeedbackProvider, useFeedback } from "./Feedback";
+import { shelfAddition } from "@/lib/shelf";
 import { fileDrag } from "./fileDrag";
 function ThemeToggle() {
   const [dark, setDark] = useState(false);
@@ -127,10 +129,6 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
     if (row.top < rect.top || row.bottom > rect.bottom)
       list.scrollTop += row.top - rect.top;
   }, [selected, files]);
-  function add(batch: File[]) {
-    store((prev) => Array.from(new Set([...prev, ...batch])));
-    select(batch);
-  }
   async function run(fn: () => Promise<void>) {
     if (busy) return;
     wait(true);
@@ -144,7 +142,7 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
       wait(false);
     }
   }
-  function send(source: Source, goal = "shelf") {
+  function send(source: Source, goal: string) {
     void run(async () => {
       const batch = await source();
       if (!batch.length) return;
@@ -166,9 +164,16 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
         )
       )
         throw Error("対応していない形式が含まれています");
-      if (goal !== "scan") add(batch);
+
       if (goal === "shelf") {
-        note(batch.length + "件をファイルに追加しました");
+        const { added, selected } = await shelfAddition(files, batch);
+        store((prev) => [...prev, ...added]);
+        select(selected);
+        note(
+          added.length
+            ? added.length + "件をファイル一覧に追加しました"
+            : "すでにファイル一覧にあります",
+        );
         return;
       }
       const id = tabs.find((t) => t.id === goal)!.id;
@@ -241,10 +246,10 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
     const dest = (e.target as Element).closest<HTMLElement>("[data-drop]")
       ?.dataset.drop;
     const batch = Array.from(e.dataTransfer.files);
-    send(async () => batch, dest);
+    send(async () => batch, dest ?? tab);
   }
   return (
-    <Transfer.Provider value={{ drag, send, add }}>
+    <Transfer.Provider value={{ drag, send }}>
       <main
         className="studio"
         onDragOver={(e) => {
@@ -292,18 +297,12 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
               ref={picker}
               onChange={(e) => {
                 const batch = Array.from(e.target.files ?? []);
-                send(async () => batch);
+                send(async () => batch, "shelf");
                 e.target.value = "";
               }}
             />
             {!files.length ? (
-              <button
-                className="empty-shelf"
-                onClick={() => picker.current?.click()}
-              >
-                <FolderOpen size={30} />
-                ここにファイルを追加<small>変換や編集の結果も置けます</small>
-              </button>
+              <Intake kind="shelf" pick={() => picker.current?.click()} />
             ) : (
               <>
                 <div className="shelf">

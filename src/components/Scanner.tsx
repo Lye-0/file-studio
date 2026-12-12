@@ -1,3 +1,4 @@
+import Intake from "./Intake";
 import {
   useCallback,
   useEffect,
@@ -8,10 +9,13 @@ import {
   type Ref,
 } from "react";
 import { Camera as CameraIcon, Images, GripVertical } from "lucide-react";
+import SoundCheck from "./SoundCheck";
+import type { SoundMode } from "@/lib/scanner/shutter";
 import { wrap, transfer, type Remote } from "comlink";
 import type { ScannerApi } from "@/workers/scanner.worker";
 import { frame, type Quad } from "@/lib/scanner/geometry";
-import { Transfer, Result, type Receiver } from "./Transfer";
+import OutputActions from "./OutputActions";
+import { Transfer, type Receiver } from "./Transfer";
 import Thumbnail from "./Thumbnail";
 import { useFeedback } from "./Feedback";
 import Range from "./Range";
@@ -24,10 +28,8 @@ import {
   composePdf,
   message,
   ordered,
-  zipFiles,
 } from "@/lib/workspace";
 import { convertFile } from "@/lib/convert";
-import { downloadBlob } from "@/lib/utils/download";
 
 type Page = {
   custom?: boolean;
@@ -93,8 +95,8 @@ export default function Scanner({
   const [pages, set] = useState<Page[]>([]),
     [index, pick] = useState(0);
   const [auto, setAuto] = useState(true),
-    [fit, setFit] = useState(false),
     [front, setFront] = useState(false);
+  const [mode, choose] = useState<SoundMode>();
   const [camera, open] = useState(false),
     [sound, toggle] = useState(false),
     [busy, wait] = useState(false);
@@ -250,7 +252,7 @@ export default function Scanner({
     <section className="board">
       <div className="line">
         <h2>書類スキャン</h2>
-        <small>{pages.length}ページ</small>
+        {pages.length > 0 && <small>{pages.length}ページ</small>}
       </div>
 
       {active && camera && (
@@ -259,17 +261,18 @@ export default function Scanner({
           capture={capture}
           auto={auto}
           setAuto={setAuto}
-          fit={fit}
-          setFit={setFit}
+
           front={front}
           setFront={setFront}
+          mode={mode}
+          choose={choose}
           sound={sound}
           toggle={() => toggle(!sound)}
           detect={detect}
         />
       )}
       <fieldset disabled={busy} className="scan">
-        <div className="inline-tools">
+        <div className="inline-tools" hidden={!page}>
           <button
             className="primary"
             onClick={() => {
@@ -278,7 +281,7 @@ export default function Scanner({
             }}
           >
             <CameraIcon size={18} />
-            {page ? "追加撮影" : "カメラを起動"}
+            追加撮影
           </button>
           <button className="tool" onClick={() => input.current?.click()}>
             <Images size={17} />
@@ -298,9 +301,15 @@ export default function Scanner({
           />
         </div>
         {!page ? (
-          <p className="empty-shelf">
-            撮影した書類や写真の四隅を合わせて、長方形に補正します。
-          </p>
+          <Intake
+            kind="scan"
+            camera={() => {
+              retake(false);
+              open(true);
+            }}
+            pick={() => input.current?.click()}
+            disabled={busy}
+          />
         ) : (
           <>
             <div className="strip" ref={strip}>
@@ -583,56 +592,18 @@ export default function Scanner({
                 </div>
               </details>{" "}
             </div>
-            <div className="inline-tools">
-              <Result source={() => output()} />
-              <button
-                className="primary"
-                onClick={() =>
-                  run(async () => {
-                    const files = await output();
-                    api.add(files);
-                    files.forEach((f) => downloadBlob(f, f.name));
-                  })
-                }
-              >
-                {ext === "pdf"
-                  ? "1つのPDFに保存"
-                  : pages.length === 1
-                    ? "画像を保存"
-                    : "全画像を保存"}
-              </button>
-              {ext !== "pdf" && pages.length > 1 && (
-                <>
-                  <button
-                    className="tool"
-                    onClick={() =>
-                      run(async () => {
-                        const [f] = await output([page]);
-                        api.add([f]);
-                        downloadBlob(f, f.name);
-                      })
-                    }
-                  >
-                    この画像を保存
-                  </button>
-                  <button
-                    className="tool"
-                    onClick={() =>
-                      run(async () => {
-                        const files = await output();
-                        await zipFiles(files);
-                        api.add(files);
-                      })
-                    }
-                  >
-                    ZIP保存
-                  </button>
-                </>
-              )}
-            </div>
+            <OutputActions
+              source={() => output()}
+              count={ext === "pdf" ? 1 : pages.length}
+              current={ext !== "pdf" ? () => output([page]) : undefined}
+              disabled={busy}
+            />
           </>
         )}
       </fieldset>
+      {process.env.NODE_ENV === "development" && !camera && (
+        <SoundCheck choose={choose} />
+      )}
       {busy && (
         <div className="loading-edge" role="status" aria-label="処理中" />
       )}

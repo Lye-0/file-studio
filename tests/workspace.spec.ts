@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
 });
 test("convert two files and merge", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator(".drop-area")).toBeVisible();
+  await expect(page.locator(".intake-convert")).toBeVisible();
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: "test-results/desktop.png" });
   await page
@@ -37,7 +37,12 @@ test("convert two files and merge", async ({ page }) => {
     .setInputFiles([await image(page), await image(page, "b.png")]);
   await page.getByRole("button", { name: "2件を変換" }).click();
   await expect(page.getByText("PDF編集で結合")).toBeVisible({ timeout: 20000 });
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await page.locator(".job-results input").first().uncheck();
+  await expect(page.getByText("2件中 1件を出力")).toBeVisible();
+  await page.locator(".job-results input").first().check();
   await page.getByText("PDF編集で結合").click();
+  await expect(page.locator(".entry")).toHaveCount(0);
   await expect(page.getByText("2ページ", { exact: true })).toBeVisible({
     timeout: 12000,
   });
@@ -47,6 +52,9 @@ test("convert two files and merge", async ({ page }) => {
     .dragTo(page.locator("aside h2"));
   await expect(page.locator(".shelf")).toContainText("edited.pdf");
   await expect(page.locator(".shelf img").last()).toBeVisible();
+  await page.locator("[data-drop=pdf] .result-grip").click();
+  await expect(page.locator(".flash-note").first()).toContainText("すでに");
+  await expect(page.locator(".entry")).toHaveCount(1);
 });
 test("drag to scanner and save two pages", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -67,7 +75,7 @@ test("drag to scanner and save two pages", async ({ page }) => {
     390,
   );
   const saved = page.waitForEvent("download", { timeout: 12000 });
-  await page.getByText("1つのPDFに保存").click();
+  await page.locator(".scan .download-main").click();
   const fs = await import("node:fs/promises");
   expect(
     (
@@ -78,6 +86,7 @@ test("drag to scanner and save two pages", async ({ page }) => {
 test("camera frame and stream cleanup", async ({ page }) => {
   await page.goto("/?tab=scan");
   await page.getByText("カメラを起動").click();
+  await expect(page.getByText("写る範囲を広げる")).toHaveCount(0);
   await page.getByRole("button", { name: "撮影", exact: true }).click();
   await expect(page.locator(".corner")).toHaveCount(4);
   await expect(page.locator("video")).toHaveCount(0);
@@ -119,7 +128,7 @@ test("edit, drag result to storage, open via keyboard", async ({ page }) => {
     .setInputFiles(await image(page));
   await page.locator("[data-drop=edit]").getByLabel("回転").selectOption("90");
   await page.locator("[data-drop=edit] .grip").dragTo(page.locator("aside h2"));
-  await expect(page.locator(".entry")).toHaveCount(2, { timeout: 10000 });
+  await expect(page.locator(".entry")).toHaveCount(1, { timeout: 10000 });
   await page.getByLabel("選択したファイルの操作").press("Enter");
   await page.getByLabel("開く機能").selectOption("scan");
   await page.getByText("開く", { exact: true }).press("Enter");
@@ -135,7 +144,6 @@ test("ten scans and mobile overflow", async ({ page }) => {
       Array.from({ length: 10 }, (_, i) => ({ ...img, name: i + "-page.png" })),
     );
   await expect(page.locator(".strip img")).toHaveCount(10);
-  await expect(page.locator(".entry")).toHaveCount(0);
   await expect(page.locator(".entry")).toHaveCount(0);
   await page
     .locator(".scan .result-grip")
@@ -175,6 +183,7 @@ test("touch drag on narrow screen and ZIP export", async ({ browser }) => {
   await page.getByText("複製", { exact: true }).click();
   await page.locator(".scan").getByLabel("出力").selectOption("png");
   const dl = page.waitForEvent("download");
+  await page.getByLabel("保存方法を選択").click();
   await page.locator(".scan").getByText("ZIP保存").click();
   expect((await dl).suggestedFilename()).toBe("files.zip");
   await page.close();
@@ -193,8 +202,8 @@ test("PDF selected pages can be converted to images", async ({ page }) => {
   await page.getByRole("button", { name: "1ページ目" }).click();
   await page.getByRole("button", { name: "決定" }).click();
   await page.getByRole("button", { name: "1件を変換" }).click();
-  await expect(page.locator(".shelf")).toContainText("x-2.png");
-  await expect(page.locator(".shelf")).not.toContainText("x-1.png");
+  await expect(page.locator(".job-results")).toContainText("x-2.png");
+  await expect(page.locator(".job-results")).not.toContainText("x-1.png");
 });
 
 test("live document bounds persist after capture and tracks stop", async ({
@@ -255,27 +264,26 @@ test("scan output only, camera options, sound and theme", async ({ page }) => {
   await expect(page.locator(".shutter")).toBeEnabled();
   await expect(page.locator(".cam-bar button").first()).not.toBeFocused();
   await expect(page.locator(".cam-options")).toHaveCount(0);
-  const video = await page.locator("video").boundingBox();
+  const video = await page.locator(".camera-screen").boundingBox();
   expect(video!.height).toBeGreaterThan(820);
   await page.getByLabel("カメラ設定").click();
-  await expect(page.getByRole("switch")).toHaveCount(4);
+  await expect(page.getByRole("switch")).toHaveCount(3);
+  await expect(page.locator("video")).toHaveCSS("opacity", "0");
+  await expect(page.getByText("写る範囲を広げる")).toHaveCount(0);
   await page.evaluate(() => {
-    const play = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = async function () {
-      await play.call(this);
-      if (this instanceof HTMLAudioElement)
-        this.onended = () => {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const data = this.buffer?.getChannelData(0);
+      if (data && data.some((n) => Math.abs(n) > 0.25)) {
+        this.addEventListener("ended", () => {
           document.body.dataset.played = String(
             Number(document.body.dataset.played || 0) + 1,
           );
-        };
+        });
+      }
+      return start.apply(this, args);
     };
   });
-  await page.getByRole("switch", { name: "写る範囲を広げる" }).click();
-  await expect
-    .poll(async () => (await page.locator("video").boundingBox())!.height)
-    .toBeLessThan(500);
-  await page.getByRole("switch", { name: "写る範囲を広げる" }).click();
   await page.getByRole("switch", { name: "撮影音" }).click();
   await expect(page.locator("body")).toHaveAttribute("data-played", "1");
   await page.screenshot({ path: "test-results/camera.png" });
@@ -283,7 +291,11 @@ test("scan output only, camera options, sound and theme", async ({ page }) => {
   await expect(page.locator("body")).toHaveAttribute("data-played", "2");
   await expect(page.locator(".entry")).toHaveCount(0);
   await page.locator(".scan").getByLabel("出力").selectOption("png");
-  await page.getByText("画像を保存", { exact: true }).click();
+  const dl = page.waitForEvent("download");
+  await page.locator(".scan .download-main").click();
+  await dl;
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await page.locator(".scan .result-grip").click();
   await expect(page.locator(".entry")).toHaveCount(1);
   await expect(page.locator(".entry img")).toBeVisible();
   await page.evaluate(() => scrollTo(0, 0));
@@ -315,7 +327,9 @@ test("image previews on each tab and TIFF fallback", async ({ page }) => {
   await page.getByRole("button", { name: "1件を変換" }).click();
   await expect(page.locator(".job img")).toHaveCount(2);
   await expect(page.locator(".job img").last()).toBeVisible();
-  await expect(page.locator(".entry")).toHaveCount(2);
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await page.locator(".result-grip").click();
+  await expect(page.locator(".entry")).toHaveCount(1);
   await expect(page.locator(".entry img").last()).toBeVisible();
   await page
     .locator(".entry .grip")
@@ -358,6 +372,11 @@ test("PDF pages, dialogs, drop target and slider geometry", async ({
   await page.getByRole("button", { name: "2ページ目" }).click();
   await page.screenshot({ path: "test-results/picker.png" });
   await page.getByText("決定", { exact: true }).click();
+  await page.locator("aside input").setInputFiles({
+    name: "スキャン.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  });
   await page.getByLabel("選択したファイルの操作").click();
   await page.getByText("名前を変更", { exact: true }).click();
   await page.getByLabel("ファイル名", { exact: true }).fill("sample");
@@ -484,4 +503,224 @@ test("split then drag a page to another PDF", async ({ page }) => {
   await expect(
     page.locator(".pdf-grid").last().locator(".pdf-tile"),
   ).toHaveCount(1);
+});
+
+test("consistent intake, output geometry and explicit shelf actions", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", {
+      configurable: true,
+      value: () => true,
+    });
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async () => {
+        document.body.dataset.shared = "yes";
+      },
+    });
+  });
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/");
+  for (const tab of ["edit", "pdf", "scan", "convert"]) {
+    await page.locator("nav [data-drop=" + tab + "]").click();
+    await expect(page.locator("article .ripple-grid:visible")).toHaveCount(1);
+    await expect(page.locator(".intake-" + tab + " canvas")).toBeVisible();
+  }
+  await page
+    .locator("[data-drop=convert] input[type=file]")
+    .setInputFiles(await image(page));
+  await page.getByRole("button", { name: "1件を変換" }).click();
+  const bar = page.locator("article .output-actions:visible");
+  await expect(bar.locator(".share-output")).toBeVisible();
+  await bar.scrollIntoViewIfNeeded();
+  await bar.evaluate((el) => {
+    const measure = () =>
+      (document.body.dataset.sizes =
+        (document.body.dataset.sizes || "") +
+        ";" +
+        Array.from(el.querySelectorAll("button"))
+          .map((b) => [b.offsetWidth, b.offsetHeight].join("x"))
+          .join(","));
+    measure();
+    new MutationObserver(measure).observe(el, {
+      attributes: true,
+      subtree: true,
+      childList: true,
+    });
+  });
+  const dl = page.waitForEvent("download");
+  await bar.locator(".download-main").click();
+  await dl;
+  await expect(bar).toHaveAttribute("data-phase", "done");
+  await bar.locator(".share-output").click();
+  await expect(page.locator("body")).toHaveAttribute("data-shared", "yes");
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await bar.locator(".result-grip").click();
+  await expect(page.locator(".entry")).toHaveCount(1);
+  await bar.locator(".result-grip").click();
+  await expect(page.locator(".flash-note").first()).toContainText("すでに");
+  await expect(page.locator(".entry")).toHaveCount(1);
+  const sizes = (await page.locator("body").getAttribute("data-sizes"))!
+    .split(";")
+    .filter(Boolean);
+  expect(sizes.length).toBeGreaterThan(2);
+  expect(new Set(sizes).size).toBe(1);
+});
+
+test("first paint stays masked, camera is full size and off makes no sound", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 794 });
+  await page.addInitScript(() => {
+    const original = navigator.mediaDevices.getUserMedia.bind(
+      navigator.mediaDevices,
+    );
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return original(constraints);
+    };
+    const play = HTMLAudioElement.prototype.play;
+    HTMLAudioElement.prototype.play = function () {
+      document.body.dataset.unwanted = "true";
+      return play.call(this);
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      document.body.dataset.unwanted = "true";
+      start.apply(this, args);
+    };
+  });
+  await page.goto("/?tab=scan");
+  await page.getByText("カメラを起動").click();
+  await expect(page.locator(".camera-mask")).toBeVisible();
+  expect(await page.locator(".camera-mask").boundingBox()).toMatchObject({
+    x: 0,
+    y: 0,
+    width: 393,
+    height: 794,
+  });
+  await expect(page.locator(".shutter")).toBeEnabled();
+  expect(await page.locator(".camera-screen").boundingBox()).toMatchObject({
+    x: 0,
+    y: 0,
+    width: 393,
+    height: 794,
+  });
+  await page.locator(".shutter").click();
+  await expect(page.locator(".corner")).toHaveCount(4);
+  expect(await page.locator("body").getAttribute("data-unwanted")).toBeNull();
+});
+test("no automatic additions to shelf on PDF merge or download", async ({
+  page,
+}) => {
+  await page.goto("/?tab=pdf");
+  const doc = await PDFDocument.create();
+  doc.addPage();
+  const source = {
+    name: "paper.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  };
+  await page.locator("[data-drop=pdf] input[type=file]").setInputFiles(source);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "結合", exact: true }).click();
+  await (await chooser).setFiles(source);
+  await expect(page.locator(".pdf-tile")).toHaveCount(2);
+  await expect(page.locator(".entry")).toHaveCount(0);
+  const dl = page.waitForEvent("download");
+  await page.locator(".pdf-document .download-main").click();
+  await dl;
+  await expect(page.locator(".entry")).toHaveCount(0);
+});
+
+test("all four output bars stay fixed on a narrow screen during generation", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", {
+      configurable: true,
+      value: () => true,
+    });
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async () => {},
+    });
+  });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/");
+  for (const tab of ["convert", "edit", "pdf", "scan"]) {
+    await page.locator("nav [data-drop=" + tab + "]").click();
+    const panel = page.locator("article [data-drop=" + tab + "]");
+    await panel
+      .locator("input[type=file]")
+      .first()
+      .setInputFiles(await image(page));
+    if (tab === "convert")
+      await page.getByRole("button", { name: "1件を変換" }).click();
+    const bar = panel.locator(".output-actions").first();
+    await expect(bar.locator(".share-output")).toBeVisible();
+    await panel.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((a) => a.finished));
+    });
+    await bar.scrollIntoViewIfNeeded();
+    await bar.evaluate((el) => {
+      const dimensions = () =>
+        Array.from(el.querySelectorAll("button"))
+          .map((b) =>
+            [b.offsetLeft, b.offsetTop, b.offsetWidth, b.offsetHeight].join(
+              ",",
+            ),
+          )
+          .join(":");
+      const sizes = new Set([dimensions()]);
+      new MutationObserver(() => {
+        sizes.add(dimensions());
+        el.setAttribute("data-width-count", String(sizes.size));
+        if (sizes.size > 1) console.log(Array.from(sizes).join(";"));
+        if (
+          el.querySelector(".download-main span")!.scrollWidth >
+          el.querySelector(".download-main")!.clientWidth
+        )
+          el.setAttribute("data-clipped", "yes");
+      }).observe(el, {
+        attributeFilter: ["data-phase"],
+        childList: true,
+        subtree: true,
+      });
+    });
+    const dl = page.waitForEvent("download");
+    await bar.locator(".download-main").click();
+    await dl;
+    await expect(bar).toHaveAttribute("data-phase", "done");
+    await expect(bar).toHaveAttribute("data-width-count", "1");
+    expect(await bar.getAttribute("data-clipped")).toBeNull();
+    await expect(page.locator(".entry")).toHaveCount(0);
+  }
+});
+test("visual intake with reduced motion and both themes", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await page.setViewportSize({ width: 393, height: 780 });
+  await page.goto("/");
+  for (const tab of ["convert", "edit", "pdf", "scan"]) {
+    await page.locator("nav [data-drop=" + tab + "]").click();
+    const intake = page.locator(".intake-" + tab);
+    await expect(intake).toBeVisible();
+    await expect
+      .poll(() =>
+        intake
+          .locator("canvas")
+          .evaluate((el) => (el as HTMLCanvasElement).width),
+      )
+      .toBeGreaterThan(200);
+    const read = () =>
+      intake
+        .locator("canvas")
+        .evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+    const before = await read();
+    await intake.hover();
+    expect(await read()).toEqual(before);
+    if (tab === "pdf") await page.getByLabel("ダークモードに切替").click();
+    await page.screenshot({ path: "test-results/intake-" + tab + ".png" });
+  }
 });

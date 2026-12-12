@@ -15,7 +15,7 @@ export function Outline({ points }: { points: Quad }) {
           "M0 0H1V1H0Z M" + points.map((p) => p.x + " " + p.y).join(" L") + "Z"
         }
         fillRule="evenodd"
-        fill="#00181273"
+        fill="#06152878"
       />
       <polygon
         points={points.map((p) => p.x + "," + p.y).join(" ")}

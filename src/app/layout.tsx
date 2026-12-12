@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./studio.css";
 import "./interaction.css";
+import "./controls.css";
 
 export const metadata: Metadata = {
   title: "ファイル工房",

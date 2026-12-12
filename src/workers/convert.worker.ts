@@ -429,7 +429,7 @@ const api = {
       img.delete();
       img = null;
 
-      const pdf = await PDFDocument.create();
+      const pdf = await PDFDocument.create({updateMetadata:false});
       const embedded = await pdf.embedPng(png);
       const page = pdf.addPage([w, h]);
 

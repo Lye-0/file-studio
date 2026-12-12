@@ -1,12 +1,24 @@
+import MorphX from "./MorphX";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
-import { SlidersHorizontal, SwitchCamera, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { SlidersHorizontal, SwitchCamera } from "lucide-react";
 import { canvasBlob, asFile, message } from "@/lib/workspace";
 import { frame, type Quad } from "@/lib/scanner/geometry";
 import { useFeedback } from "./Feedback";
-import { prepareShutter, shutter } from "@/lib/scanner/shutter";
+import SoundCheck from "./SoundCheck";
+import {
+  prepareShutter,
+  shutter,
+  releaseShutter,
+  type SoundMode,
+} from "@/lib/scanner/shutter";
 import { Outline } from "./CornerEditor";
 
-export function pixels(source: HTMLVideoElement | HTMLImageElement, max = 560) {
+export function pixels(
+  source: HTMLVideoElement | HTMLImageElement,
+  max = 560,
+  canvas = document.createElement("canvas"),
+) {
   const w =
     source instanceof HTMLVideoElement
       ? source.videoWidth
@@ -28,9 +40,10 @@ export function pixels(source: HTMLVideoElement | HTMLImageElement, max = 560) {
     max / Math.max(sw, sh),
     Math.sqrt(12000000 / (sw * sh)),
   );
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(sw * scale));
-  canvas.height = Math.max(1, Math.round(sh * scale));
+  const width = Math.max(1, Math.round(sw * scale)),
+    height = Math.max(1, Math.round(sh * scale));
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -57,10 +70,11 @@ export default function Camera({
   detect,
   auto,
   setAuto,
-  fit,
-  setFit,
+
   front,
   setFront,
+  mode,
+  choose,
   sound,
   toggle,
 }: {
@@ -69,10 +83,11 @@ export default function Camera({
   detect: (data: ImageData) => Promise<Quad | null>;
   auto: boolean;
   setAuto: (v: boolean) => void;
-  fit: boolean;
-  setFit: (v: boolean) => void;
+
   front: boolean;
   setFront: (v: boolean) => void;
+  mode?: SoundMode;
+  choose: (mode: SoundMode) => void;
   sound: boolean;
   toggle: () => void;
 }) {
@@ -82,7 +97,7 @@ export default function Camera({
   const [audioError, setAudioError] = useState("");
   function playSound() {
     setAudioError("");
-    return shutter().then(
+    return shutter(mode).then(
       () => true,
       () => {
         setAudioError(
@@ -103,9 +118,12 @@ export default function Camera({
     } catch {
       /* Try again on tap. */
     }
-    return () => el.close();
+    return () => {
+      el.close();
+      void releaseShutter();
+    };
   }, []);
-  const [ratio, setRatio] = useState(0);
+  const screen = useRef<HTMLCanvasElement>(null);
   const video = useRef<HTMLVideoElement>(null);
 
   const [points, show] = useState<Quad | null>(null),
@@ -116,7 +134,52 @@ export default function Camera({
   useEffect(() => {
     let cancelled = false,
       stream: MediaStream | undefined;
-    const el = video.current!;
+    const el = video.current!,
+      canvas = screen.current!;
+    let raf = 0,
+      visible = false,
+      last = 0,
+      stable = 0,
+      dimensions = "";
+    const paint = (time: number) => {
+      if (cancelled) return;
+      if (
+        el.videoWidth &&
+        el.videoHeight &&
+        el.clientWidth &&
+        el.clientHeight &&
+        el.readyState >= 2 &&
+        time - last >= 30
+      ) {
+        const size = [
+          el.videoWidth,
+          el.videoHeight,
+          el.clientWidth,
+          el.clientHeight,
+        ].join(":");
+        stable = size === dimensions ? stable + 1 : 1;
+        dimensions = size;
+        if (stable >= 2) {
+          pixels(
+            el,
+            Math.min(
+              1600,
+              Math.ceil(
+                Math.max(el.clientWidth, el.clientHeight) * devicePixelRatio,
+              ),
+            ),
+            canvas,
+          );
+          if (!visible) {
+            visible = true;
+            setReady(true);
+          }
+        }
+        last = time;
+      }
+      raf = requestAnimationFrame(paint);
+    };
+
     const resize = () => show(null);
     window.addEventListener("resize", resize);
     const hide = () => {
@@ -149,15 +212,7 @@ export default function Camera({
         const caps = stream.getVideoTracks()[0].getCapabilities?.() as
           { torch?: boolean } | undefined;
         light(caps?.torch ? false : null);
-        if (el.requestVideoFrameCallback)
-          await new Promise<void>((resolve) => {
-            const timer = window.setTimeout(resolve, 600);
-            el.requestVideoFrameCallback(() => {
-              clearTimeout(timer);
-              resolve();
-            });
-          });
-        if (!cancelled) setReady(true);
+        raf = requestAnimationFrame(paint);
       } catch (e) {
         if (!cancelled)
           fail(
@@ -171,6 +226,7 @@ export default function Camera({
     return () => {
       window.removeEventListener("resize", resize);
       cancelled = true;
+      cancelAnimationFrame(raf);
       stream?.getTracks().forEach((t) => t.stop());
       el.srcObject = null;
       window.removeEventListener("pagehide", close);
@@ -210,7 +266,7 @@ export default function Camera({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [ready, auto, detect, fit, ratio, setAuto, taking]);
+  }, [ready, auto, detect, setAuto, taking]);
   async function shoot() {
     take(true);
     try {
@@ -228,10 +284,10 @@ export default function Camera({
       take(false);
     }
   }
-  return (
+  return createPortal(
     <dialog
       ref={modal}
-      className="camera"
+      className="studio board camera"
       onCancel={(e) => {
         if (settings) {
           e.preventDefault();
@@ -243,32 +299,16 @@ export default function Camera({
       <div
         className="viewfinder"
         data-taking={taking}
-        style={
-          fit && ratio
-            ? {
-                width: "min(100vw, " + ratio * 100 + "dvh)",
-                aspectRatio: ratio,
-              }
-            : { width: "100%", height: "100%" }
-        }
         onClick={() => options(false)}
       >
-        <video
-          onResize={(e) => {
-            const v = e.currentTarget;
-            if (v.videoHeight) setRatio(v.videoWidth / v.videoHeight);
-          }}
-          onLoadedMetadata={(e) => {
-            const v = e.currentTarget;
-            if (v.videoHeight) setRatio(v.videoWidth / v.videoHeight);
-          }}
-          style={{ opacity: ready ? 1 : 0 }}
-          ref={video}
-          muted
-          playsInline
-          autoPlay
+        <video aria-hidden="true" ref={video} muted playsInline autoPlay />
+        <canvas
+          ref={screen}
+          className="camera-screen"
+          aria-label="カメラ映像"
         />
-        {points && (
+        {!ready && <div className="camera-mask" />}
+        {ready && points && (
           <>
             <Outline points={points} />
             {points.map((p, i) => (
@@ -283,7 +323,7 @@ export default function Camera({
       {!ready && !error && <span className="camera-wait">カメラを準備中…</span>}
       <div className="cam-bar">
         <button aria-label="閉じる" onClick={close}>
-          <X size={20} />
+          <MorphX size={20} />
         </button>
         <button
           aria-label="カメラ設定"
@@ -341,23 +381,7 @@ export default function Camera({
               }}
             />
           </label>
-          <label>
-            写る範囲を広げる
-            <input
-              type="checkbox"
-              role="switch"
-              checked={fit}
-              onChange={() => {
-                show(null);
-                setFit(!fit);
-              }}
-            />
-          </label>
-          <small className="fit-help">
-            {fit
-              ? "映像の端まで撮影します。上下または左右に余白ができます。"
-              : "画面に合わせて映像の端を切り取ります。"}
-          </small>
+
           <button
             onClick={() => {
               options(false);
@@ -370,6 +394,9 @@ export default function Camera({
             <SwitchCamera size={18} />
             カメラ切替
           </button>
+          {process.env.NODE_ENV === "development" && (
+            <SoundCheck choose={choose} />
+          )}
         </div>
       )}
       {(error || audioError) && (
@@ -382,7 +409,7 @@ export default function Camera({
               setAudioError("");
             }}
           >
-            <X size={16} />
+            <MorphX size={16} />
           </button>
         </p>
       )}
@@ -392,6 +419,7 @@ export default function Camera({
         disabled={!ready || taking}
         onClick={shoot}
       />
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
