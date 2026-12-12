@@ -1,4 +1,6 @@
-# file-format-converter
+# File Studio（ファイル工房）
+[公開アプリ](https://file-studio-lye.vercel.app) · [GitHub](https://github.com/Lye-0/file-studio)
+
 ファイル工房はブラウザ内でファイルを変換・編集するWebアプリです。画像や書類はサーバーにアップロードしません。
 
 <br>

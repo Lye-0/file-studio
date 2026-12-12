@@ -1,6 +1,6 @@
 # Project progress
 
-ファイル工房。ブラウザ内で処理する Next.js アプリ。[README](../README.md) に操作・起動手順。main の実装基準は `83cfee1`。実機検証が残る。
+File Studio（ファイル工房）。ブラウザ内で処理する Next.js アプリ。[README](../README.md) に操作・起動手順。main の実装基準は `83cfee1`。実機検証が残る。
 
 ## Features
 - 入出力 | implemented | 共通待機画面 Intake、青系の両テーマ、MorphX、キーボード対応の共通プルダウンChoice、固定寸法の OutputActions。保存領域への追加は一覧の追加操作・一覧へのドロップ・出力のフォルダー＋操作のみ（同名同内容は重複防止）。他タブへ渡すだけでは追加しない。
@@ -14,6 +14,8 @@
 
 ## Verification
 - Node 24.22.1。build・型チェック成功、lint はエラー0・画像警告8。単体2件、Chrome統合38件成功。疑似映像で10回撮影、タッチ模擬・幅320/375/390/393px、PCから両待受とHTTPS応答を確認。全形式の網羅試験は未実施。
+
+- 名称 | implemented | GitHub Lye-0/file-studio、Vercel file-studioへ同じIDで改名。package名file-studio。公開URLはfile-studio-lye.vercel.app。新旧URLのHTTP 200を確認。旧URLは互換用に維持。ローカル作業ディレクトリ名は従来のまま。改名コミットは未push、自動デプロイの次回起動は未検証。
 
 ## Active handoffs
 - [スマホ実機の確認](tasks/mobile-check.md) | main | 初版の検知・切り取りはユーザー確認あり。改修後の実機は未検証
