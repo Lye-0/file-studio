@@ -8,7 +8,13 @@ import {
   useImperativeHandle,
   type Ref,
 } from "react";
-import { Camera as CameraIcon, Images, GripVertical } from "lucide-react";
+import {
+  Camera as CameraIcon,
+  Images,
+  GripVertical,
+  Scan,
+  ScanLine,
+} from "lucide-react";
 import { wrap, transfer, type Remote } from "comlink";
 import type { ScannerApi } from "@/workers/scanner.worker";
 import { frame, type Quad } from "@/lib/scanner/geometry";
@@ -258,7 +264,6 @@ export default function Scanner({
           capture={capture}
           auto={auto}
           setAuto={setAuto}
-
           front={front}
           setFront={setFront}
           sound={sound}
@@ -267,7 +272,7 @@ export default function Scanner({
         />
       )}
       <fieldset disabled={busy} className="scan">
-        <div className="inline-tools" hidden={!page}>
+        <div className="inline-tools scan-add" hidden={!page}>
           <button
             className="primary"
             onClick={() => {
@@ -375,6 +380,25 @@ export default function Scanner({
                 </button>
               </div>
             </details>
+            <div className="scan-mode" role="group" aria-label="表示の切り替え">
+              <button aria-pressed={!review} onClick={() => preview(false)}>
+                <Scan size={16} />
+                四隅を調整
+              </button>
+              <button
+                aria-pressed={review}
+                onClick={() => {
+                  if (!review)
+                    run(async () => {
+                      change({ output: await render(page) });
+                      preview(true);
+                    });
+                }}
+              >
+                <ScanLine size={16} />
+                補正を確認
+              </button>
+            </div>
             {review && page.output ? (
               <img
                 src={result || undefined}
@@ -392,23 +416,10 @@ export default function Scanner({
               )
             )}
             <div className="scan-settings">
-              <div className="inline-tools">
-                <button
-                  className="tool"
-                  onClick={() =>
-                    review
-                      ? preview(false)
-                      : run(async () => {
-                          change({ output: await render(page) });
-                          preview(true);
-                        })
-                  }
-                >
-                  {review ? "四隅を再調整" : "補正を確認"}
-                </button>
-              </div>
               <details className="adjust">
-                <summary>切り取り・回転・色調整</summary>
+                <summary>
+                  切り取り・回転・色調整<small>{page.mode}</small>
+                </summary>
                 <div className="inline-tools">
                   <button
                     className="tool"

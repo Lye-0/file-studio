@@ -67,6 +67,15 @@ test("drag to scanner and save two pages", async ({ page }) => {
   await page.locator(".corner").first().press("ArrowRight");
   await page.getByText("補正を確認").click();
   await expect(page.locator(".corrected")).toBeVisible();
+  const mode = await page.locator(".scan-mode").boundingBox();
+  const settings = await page.locator(".scan-settings").boundingBox();
+  const output = await page.locator(".scan .output-actions").boundingBox();
+  expect(settings!.y - mode!.y - mode!.height).toBeGreaterThan(12);
+  expect(output!.y - settings!.y - settings!.height).toBeGreaterThanOrEqual(12);
+  await page.screenshot({
+    path: "test-results/scan-review.png",
+    fullPage: true,
+  });
   await page.locator(".page-options summary").click();
   await page.getByText("複製", { exact: true }).click();
   await page.evaluate(() => scrollTo(0, 0));
@@ -392,6 +401,13 @@ test("PDF pages, dialogs, drop target and slider geometry", async ({
     "2ページ目",
   );
   await page.screenshot({ path: "test-results/preview.png" });
+  await page.locator(".file-preview").getByLabel("拡大").click();
+  expect(
+    await page
+      .locator(".preview-media")
+      .evaluate((el) => el.scrollWidth > el.clientWidth),
+  ).toBe(true);
+  await page.getByLabel("全体を表示").click();
   await page.keyboard.press("Escape");
   const a = await page.locator(".entry .grip").boundingBox(),
     b = await page.locator("nav [data-drop=pdf]").boundingBox();
@@ -689,6 +705,16 @@ test("all four output bars stay fixed on a narrow screen during generation", asy
       await Promise.all(el.getAnimations().map((a) => a.finished));
     });
     await bar.scrollIntoViewIfNeeded();
+    const handle = bar.locator(".result-grip");
+    await expect(handle.locator("svg")).toHaveCount(1);
+    const box = await handle.boundingBox();
+    const glyph = await handle.locator("svg").boundingBox();
+    expect(
+      Math.abs(box!.y + box!.height / 2 - glyph!.y - glyph!.height / 2),
+    ).toBeLessThan(1);
+    expect(
+      Math.abs(box!.x + box!.width / 2 - glyph!.x - glyph!.width / 2),
+    ).toBeLessThan(1);
     await bar.evaluate((el) => {
       const dimensions = () =>
         Array.from(el.querySelectorAll("button"))

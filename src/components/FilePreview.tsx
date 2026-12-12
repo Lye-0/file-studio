@@ -1,10 +1,18 @@
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ZoomIn,
+  ZoomOut,
+  Download,
+} from "lucide-react";
 import { category } from "@/lib/workspace";
 import { getPdfjs } from "@/lib/utils/pdfjs";
 import { renderThumbnail } from "@/lib/pagePreview";
 import { convertFile } from "@/lib/convert";
 import { formatBytes } from "@/lib/utils/formatBytes";
+import { getExt } from "@/lib/formats";
+import { downloadBlob } from "@/lib/utils/download";
 import MorphX from "./MorphX";
 
 export default function FilePreview({
@@ -16,6 +24,7 @@ export default function FilePreview({
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   const [pdf, setPdf] = useState<import("pdfjs-dist").PDFDocumentProxy>();
+  const [zoom, setZoom] = useState(false);
   const [index, move] = useState(0);
   const [url, show] = useState("");
   const [failed, fail] = useState(false);
@@ -80,6 +89,7 @@ export default function FilePreview({
     };
   }, [pdf, index]);
   function go(i: number) {
+    setZoom(false);
     show("");
     fail(false);
     move(i);
@@ -92,13 +102,20 @@ export default function FilePreview({
       onCancel={close}
     >
       <div className="popup-head">
-        <strong id="preview-name">{file.name}</strong>
+        <div className="preview-info">
+          <strong id="preview-name">{file.name}</strong>
+          <small>
+            <b>{getExt(file.name).toUpperCase()}</b>
+            {formatBytes(file.size)}
+            {pdf && " · " + pdf.numPages + "ページ"}
+          </small>
+        </div>
         <button onClick={close} aria-label="閉じる">
           <MorphX />
         </button>
       </div>
-      <small>{formatBytes(file.size)}</small>
-      <div className="preview-media">
+
+      <div className="preview-media" data-zoom={zoom} data-audio={audio}>
         {failed ? (
           <p>このファイルはプレビューできません</p>
         ) : !url ? (
@@ -113,29 +130,46 @@ export default function FilePreview({
           />
         )}
       </div>
-      {pdf && (
-        <div className="preview-pages">
+      <div className="preview-tools">
+        <button
+          aria-label="ダウンロード"
+          onClick={() => downloadBlob(file, file.name)}
+        >
+          <Download size={19} />
+        </button>
+        {pdf && (
+          <div className="preview-pages">
+            <button
+              className="tool"
+              aria-label="前のページ"
+              disabled={!index}
+              onClick={() => go(index - 1)}
+            >
+              <ChevronLeft />
+            </button>
+            <span aria-live="polite">
+              {index + 1} / {pdf.numPages}
+            </span>
+            <button
+              className="tool"
+              aria-label="次のページ"
+              disabled={index + 1 >= pdf.numPages}
+              onClick={() => go(index + 1)}
+            >
+              <ChevronRight />
+            </button>
+          </div>
+        )}
+        {!audio && (
           <button
-            className="tool"
-            aria-label="前のページ"
-            disabled={!index}
-            onClick={() => go(index - 1)}
+            disabled={!url || failed}
+            aria-label={zoom ? "全体を表示" : "拡大"}
+            onClick={() => setZoom(!zoom)}
           >
-            <ChevronLeft />
+            {zoom ? <ZoomOut size={20} /> : <ZoomIn size={20} />}
           </button>
-          <span aria-live="polite">
-            {index + 1} / {pdf.numPages}
-          </span>
-          <button
-            className="tool"
-            aria-label="次のページ"
-            disabled={index + 1 >= pdf.numPages}
-            onClick={() => go(index + 1)}
-          >
-            <ChevronRight />
-          </button>
-        </div>
-      )}
+        )}
+      </div>
     </dialog>
   );
 }

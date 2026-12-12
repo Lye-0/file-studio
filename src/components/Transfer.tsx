@@ -1,5 +1,4 @@
 import { createContext, useContext } from "react";
-import { FolderPlus, GripVertical } from "lucide-react";
 export type Receiver = { open: (files: File[]) => void | Promise<void> };
 export type Source = () => Promise<File[]>;
 export const Transfer = createContext<{
@@ -31,8 +30,22 @@ export function Result({
         if (!e.detail) api.send(source, "shelf");
       }}
     >
-      <GripVertical size={12} />
-      <FolderPlus size={19} />
+      <svg
+        viewBox="0 0 30 24"
+        width="30"
+        height="24"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M2 8h.01M2 12h.01M2 16h.01" strokeWidth="2.4" opacity=".7" />
+        <path
+          d="M8 18V6a2 2 0 0 1 2-2h5l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2Zm6-5h7m-3.5-3.5v7"
+          strokeWidth="1.8"
+        />
+      </svg>
     </button>
   );
 }
