@@ -20,7 +20,7 @@ type Props = {
   disabled?: boolean;
   progress?: number;
 };
-type Phase = "idle" | "preparing" | "sharing" | "done";
+type Phase = "idle" | "preparing" | "done";
 
 // All labels occupy the same grid cell. Changing phase never resizes the controls.
 export default function OutputActions({
@@ -36,7 +36,8 @@ export default function OutputActions({
   const timer = useRef<number | undefined>(undefined);
   const menu = useRef<HTMLDetailsElement>(null);
   const multiple = count > 1;
-  const pending = phase === "preparing" || phase === "sharing";
+  const [sharing, setSharing] = useState(false);
+  const pending = phase === "preparing" || sharing;
   useEffect(() => {
     return () => {
       clearTimeout(timer.current);
@@ -58,8 +59,11 @@ export default function OutputActions({
   async function run(mode: "all" | "zip" | "current" | "share") {
     if (disabled || pending) return;
     if (menu.current) menu.current.open = false;
-    clearTimeout(timer.current);
-    set(mode === "share" ? "sharing" : "preparing");
+    if (mode === "share") setSharing(true);
+    else {
+      clearTimeout(timer.current);
+      set("preparing");
+    }
     try {
       const files = await (mode === "current" && current ? current : source)();
       if (!files.length) throw Error("出力するファイルがありません");
@@ -74,13 +78,9 @@ export default function OutputActions({
             description: files.length + "件を共有します。",
             action: "共有する",
           });
-          if (!ok) {
-            set("idle");
-            return;
-          }
+          if (!ok) return;
         }
         await navigator.share({ files });
-        set("idle");
         return;
       }
       if (mode === "zip") await zipFiles(files);
@@ -88,13 +88,15 @@ export default function OutputActions({
       set("done");
       timer.current = window.setTimeout(() => set("idle"), 1600);
     } catch (err) {
-      set("idle");
+      if (mode !== "share") set("idle");
       if (err instanceof Error && err.name === "AbortError") return;
       notify(
         err instanceof DOMException
           ? "処理できませんでした。もう一度お試しください。"
           : message(err),
       );
+    } finally {
+      if (mode === "share") setSharing(false);
     }
   }
   return (
@@ -104,7 +106,8 @@ export default function OutputActions({
         <button
           type="button"
           className="download-main"
-          disabled={disabled || pending}
+          aria-disabled={disabled || pending}
+          disabled={disabled || phase === "preparing"}
           onClick={() => run("all")}
           aria-live="polite"
         >
@@ -175,7 +178,7 @@ export default function OutputActions({
           title="共有"
           onClick={() => run("share")}
         >
-          {phase === "sharing" ? <LoaderCircle className="turn" /> : <Share />}
+          {sharing ? <LoaderCircle className="turn" /> : <Share />}
         </button>
       )}
     </div>

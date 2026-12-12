@@ -1,0 +1,141 @@
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { category } from "@/lib/workspace";
+import { getPdfjs } from "@/lib/utils/pdfjs";
+import { renderThumbnail } from "@/lib/pagePreview";
+import { convertFile } from "@/lib/convert";
+import { formatBytes } from "@/lib/utils/formatBytes";
+import MorphX from "./MorphX";
+
+export default function FilePreview({
+  file,
+  close,
+}: {
+  file: File;
+  close: () => void;
+}) {
+  const modal = useRef<HTMLDialogElement>(null);
+  const [pdf, setPdf] = useState<import("pdfjs-dist").PDFDocumentProxy>();
+  const [index, move] = useState(0);
+  const [url, show] = useState("");
+  const [failed, fail] = useState(false);
+  const audio = category(file) === "audio";
+  useLayoutEffect(() => {
+    const el = modal.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  useEffect(() => {
+    let cancelled = false,
+      objectUrl = "";
+    let task: import("pdfjs-dist").PDFDocumentLoadingTask | undefined;
+    async function load() {
+      if (category(file) === "pdf") {
+        const lib = await getPdfjs();
+        const data = await file.arrayBuffer();
+        if (cancelled) return;
+        task = lib.getDocument({ data });
+        const doc = await task.promise;
+        if (!cancelled) setPdf(doc);
+      } else {
+        objectUrl = URL.createObjectURL(file);
+        if (!audio) {
+          const img = new Image();
+          img.src = objectUrl;
+          try {
+            await img.decode();
+          } catch {
+            URL.revokeObjectURL(objectUrl);
+            if (cancelled) return;
+            const png = await convertFile(file, "png", {});
+            if (cancelled) return;
+            objectUrl = URL.createObjectURL(png);
+          }
+        }
+        if (!cancelled) show(objectUrl);
+      }
+    }
+    load().catch(() => {
+      if (!cancelled) fail(true);
+    });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      void task?.destroy();
+    };
+  }, [file, audio]);
+  useEffect(() => {
+    if (!pdf) return;
+    let cancelled = false;
+    renderThumbnail(pdf, index, 1600).then(
+      (src) => {
+        if (!cancelled) show(src);
+      },
+      () => {
+        if (!cancelled) fail(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, index]);
+  function go(i: number) {
+    show("");
+    fail(false);
+    move(i);
+  }
+  return (
+    <dialog
+      ref={modal}
+      className="popup file-preview"
+      aria-labelledby="preview-name"
+      onCancel={close}
+    >
+      <div className="popup-head">
+        <strong id="preview-name">{file.name}</strong>
+        <button onClick={close} aria-label="閉じる">
+          <MorphX />
+        </button>
+      </div>
+      <small>{formatBytes(file.size)}</small>
+      <div className="preview-media">
+        {failed ? (
+          <p>このファイルはプレビューできません</p>
+        ) : !url ? (
+          <p role="status">読み込み中…</p>
+        ) : audio ? (
+          <audio controls src={url} onError={() => fail(true)} />
+        ) : (
+          <img
+            src={url}
+            alt={pdf ? index + 1 + "ページ目" : file.name}
+            onError={() => fail(true)}
+          />
+        )}
+      </div>
+      {pdf && (
+        <div className="preview-pages">
+          <button
+            className="tool"
+            aria-label="前のページ"
+            disabled={!index}
+            onClick={() => go(index - 1)}
+          >
+            <ChevronLeft />
+          </button>
+          <span aria-live="polite">
+            {index + 1} / {pdf.numPages}
+          </span>
+          <button
+            className="tool"
+            aria-label="次のページ"
+            disabled={index + 1 >= pdf.numPages}
+            onClick={() => go(index + 1)}
+          >
+            <ChevronRight />
+          </button>
+        </div>
+      )}
+    </dialog>
+  );
+}

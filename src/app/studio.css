@@ -741,11 +741,6 @@ body:has(.camera[open]) {
   padding-inline: 10px;
   background: #8092ad15;
 }
-.scan .export-settings:not([open]) {
-  width: auto;
-  border: none;
-  margin-left: auto;
-}
 .export-settings summary {
   gap: 12px;
 }
@@ -1106,26 +1101,6 @@ html[data-theme="dark"] {
 }
 .strip [data-page] {
   width: 121px;
-}
-.scan .adjust-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
-}
-.scan .adjust-row:has([open]) {
-  flex-wrap: wrap;
-}
-.scan .adjust-row .adjust {
-  border: 0;
-}
-.adjust-row .adjust:not([open]) {
-  width: auto;
-}
-.adjust-row summary {
-  gap: 12px;
 }
 .scan .page-options button:last-child {
   color: #ac352f;

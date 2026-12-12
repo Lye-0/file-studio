@@ -39,6 +39,7 @@ import { formatBytes } from "@/lib/utils/formatBytes";
 
 import { FeedbackProvider, useFeedback } from "./Feedback";
 import { shelfAddition } from "@/lib/shelf";
+import FilePreview from "./FilePreview";
 import { fileDrag } from "./fileDrag";
 function ThemeToggle() {
   const [dark, setDark] = useState(false);
@@ -79,6 +80,7 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
 }
 function Workspace({ initialTab }: { initialTab: AppTab }) {
   const [tab, set] = useState(initialTab);
+  const [preview, setPreview] = useState<File>();
   const [files, store] = useState<File[]>([]);
   const [selected, select] = useState<File[]>([]);
   const { ask, notify: note } = useFeedback();
@@ -343,14 +345,22 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
                             f,
                           )
                         }
-                        onClick={(e) => {
-                          if (!e.detail) send(async () => [f], tab);
-                        }}
                       >
                         <GripVertical size={18} />
                       </button>
+                      <button className="file" onClick={() => setPreview(f)}>
+                        <Thumbnail file={f} />
+                        <span>
+                          <b>{f.name}</b>
+                          <small>
+                            {getExt(f.name).toUpperCase()} ·{" "}
+                            {formatBytes(f.size)}
+                          </small>
+                        </span>
+                      </button>
                       <button
-                        className="file"
+                        className="select-file"
+                        aria-label={f.name + " を選択"}
                         aria-pressed={active.includes(f)}
                         onClick={() =>
                           select(
@@ -360,12 +370,7 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
                           )
                         }
                       >
-                        <Thumbnail file={f} />
-                        <span>
-                          <b>{f.name}</b>
-                          <small>{formatBytes(f.size)}</small>
-                        </span>
-                        {active.includes(f) && <Check size={15} />}
+                        <span>{active.includes(f) && <Check size={14} />}</span>
                       </button>
                     </div>
                   ))}
@@ -514,6 +519,9 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
             </div>
           </article>
         </div>
+        {preview && (
+          <FilePreview file={preview} close={() => setPreview(undefined)} />
+        )}
       </main>
     </Transfer.Provider>
   );

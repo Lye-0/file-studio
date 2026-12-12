@@ -212,10 +212,8 @@ function PdfGroupBlock({
           結合
         </button>
       </div>
-      <div className="page-actions">
-        {selectedIndex < 0 ? (
-          <span>ページを選んで編集 · 取っ手で並べ替え</span>
-        ) : (
+      <div className="page-actions" hidden={selectedIndex < 0}>
+        {selectedIndex >= 0 && (
           <>
             <small>{selectedIndex + 1}ページ目</small>
             <button
@@ -486,7 +484,7 @@ export default function PdfEditPanel({ ref }: { ref: Ref<Receiver> }) {
             </div>
           </div>
 
-          {/* PDF group blocks */}
+          <small>ページを選んで編集 · 取っ手で並べ替え</small>
           <div className="flex flex-col gap-4">
             {groups.map((group, i) => (
               <PdfGroupBlock

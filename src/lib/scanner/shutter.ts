@@ -1,5 +1,4 @@
 // Local sound, independent of the microphone and the captured document.
-export type SoundMode = "web" | "media";
 let context: AudioContext | undefined;
 let player: HTMLAudioElement | undefined;
 
@@ -101,7 +100,7 @@ function playWeb() {
   });
 }
 let playing: Promise<void> | null = null;
-export function shutter(mode?: SoundMode) {
+export function shutter() {
   if (playing) return playing;
   const session = (navigator as Navigator & { audioSession?: { type: string } })
     .audioSession;
@@ -113,11 +112,9 @@ export function shutter(mode?: SoundMode) {
       /* Optional platform feature. */
     }
   const play = async () => {
-    if (mode === "media") return playMedia();
     try {
       await playWeb();
-    } catch (err) {
-      if (mode === "web") throw err;
+    } catch {
       await playMedia();
     }
   };

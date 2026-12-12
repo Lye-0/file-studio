@@ -181,6 +181,7 @@ test("touch drag on narrow screen and ZIP export", async ({ browser }) => {
   await expect(page.locator(".corner")).toHaveCount(4);
   await page.locator(".page-options summary").click();
   await page.getByText("複製", { exact: true }).click();
+  await page.locator(".export-settings summary").click();
   await page.locator(".scan").getByLabel("出力").selectOption("png");
   const dl = page.waitForEvent("download");
   await page.getByLabel("保存方法を選択").click();
@@ -290,6 +291,7 @@ test("scan output only, camera options, sound and theme", async ({ page }) => {
   await page.locator(".shutter").click();
   await expect(page.locator("body")).toHaveAttribute("data-played", "2");
   await expect(page.locator(".entry")).toHaveCount(0);
+  await page.locator(".export-settings summary").click();
   await page.locator(".scan").getByLabel("出力").selectOption("png");
   const dl = page.waitForEvent("download");
   await page.locator(".scan .download-main").click();
@@ -382,6 +384,15 @@ test("PDF pages, dialogs, drop target and slider geometry", async ({
   await page.getByLabel("ファイル名", { exact: true }).fill("sample");
   await page.getByText("変更する", { exact: true }).click();
   await expect(page.locator(".entry")).toContainText("sample.pdf");
+  await page.locator(".entry .file").click();
+  await expect(page.locator("#preview-name")).toHaveText("sample.pdf");
+  await page.getByLabel("次のページ").click();
+  await expect(page.locator(".file-preview img")).toHaveAttribute(
+    "alt",
+    "2ページ目",
+  );
+  await page.screenshot({ path: "test-results/preview.png" });
+  await page.keyboard.press("Escape");
   const a = await page.locator(".entry .grip").boundingBox(),
     b = await page.locator("nav [data-drop=pdf]").boundingBox();
   await page.mouse.move(a!.x + 10, a!.y + 18);
@@ -414,7 +425,8 @@ test("PDF pages, dialogs, drop target and slider geometry", async ({
   await page.locator(".scan input[type=file]").setInputFiles(await image(page));
   await expect(page.locator(".photo img")).toBeVisible();
   await page.locator(".export-settings summary").click();
-  const paper = page.locator(".export-settings select").first();
+  await page.locator(".scan-settings .adjust summary").click();
+  const paper = page.locator(".export-settings").getByLabel("用紙");
   await paper.scrollIntoViewIfNeeded();
   await page.getByRole("slider", { name: "品質" }).focus();
   const pos = await paper.boundingBox();
@@ -491,6 +503,17 @@ test("split then drag a page to another PDF", async ({ page }) => {
   await page.locator(".sheet-preview").nth(1).click();
   await page.getByRole("button", { name: "分割" }).click();
   await expect(page.locator(".pdf-grid")).toHaveCount(2);
+  await expect(page.getByText(/ページを選んで編集/)).toHaveCount(1);
+  const result = page.locator(".pdf-document .result-grip").first();
+  await result.dragTo(page.locator(".sheet-preview").first());
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await result.click();
+  await expect(page.locator(".entry")).toHaveCount(1);
+  await page.locator(".entry .grip").click();
+  await page.locator(".entry .file").click();
+  await expect(page.locator(".file-preview img")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".pdf-grid")).toHaveCount(2);
   await page
     .locator(".pdf-grid")
     .last()
@@ -553,7 +576,9 @@ test("consistent intake, output geometry and explicit shelf actions", async ({
   await bar.locator(".download-main").click();
   await dl;
   await expect(bar).toHaveAttribute("data-phase", "done");
+  const label = await bar.locator(".download-main span").elementHandle();
   await bar.locator(".share-output").click();
+  expect(await label!.evaluate((el) => el.isConnected)).toBe(true);
   await expect(page.locator("body")).toHaveAttribute("data-shared", "yes");
   await expect(page.locator(".entry")).toHaveCount(0);
   await bar.locator(".result-grip").click();

@@ -5,13 +5,7 @@ import { SlidersHorizontal, SwitchCamera } from "lucide-react";
 import { canvasBlob, asFile, message } from "@/lib/workspace";
 import { frame, type Quad } from "@/lib/scanner/geometry";
 import { useFeedback } from "./Feedback";
-import SoundCheck from "./SoundCheck";
-import {
-  prepareShutter,
-  shutter,
-  releaseShutter,
-  type SoundMode,
-} from "@/lib/scanner/shutter";
+import { prepareShutter, shutter, releaseShutter } from "@/lib/scanner/shutter";
 import { Outline } from "./CornerEditor";
 
 export function pixels(
@@ -73,8 +67,6 @@ export default function Camera({
 
   front,
   setFront,
-  mode,
-  choose,
   sound,
   toggle,
 }: {
@@ -86,8 +78,6 @@ export default function Camera({
 
   front: boolean;
   setFront: (v: boolean) => void;
-  mode?: SoundMode;
-  choose: (mode: SoundMode) => void;
   sound: boolean;
   toggle: () => void;
 }) {
@@ -97,7 +87,7 @@ export default function Camera({
   const [audioError, setAudioError] = useState("");
   function playSound() {
     setAudioError("");
-    return shutter(mode).then(
+    return shutter().then(
       () => true,
       () => {
         setAudioError(
@@ -394,9 +384,6 @@ export default function Camera({
             <SwitchCamera size={18} />
             カメラ切替
           </button>
-          {process.env.NODE_ENV === "development" && (
-            <SoundCheck choose={choose} />
-          )}
         </div>
       )}
       {(error || audioError) && (

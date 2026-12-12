@@ -801,7 +801,6 @@
   pointer-events: none;
 }
 @media (max-width: 360px) {
-  .scan .adjust-row,
   .page-actions {
     flex-wrap: wrap;
   }

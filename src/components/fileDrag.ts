@@ -84,9 +84,11 @@ export function fileDrag(
     const left = x - (rect ? e.clientX - rect.left : -8),
       top = y - (rect ? e.clientY - rect.top : -8);
 
-    const hit = document
+    const target = document
       .elementFromPoint(x, y)
       ?.closest<HTMLElement>("[data-drop]");
+    const origin = row?.classList.contains("entry") ? "shelf" : tab;
+    const hit = target?.dataset.drop === origin ? null : target;
     const nav = hit?.closest("nav");
     const dx = nav
       ? Math.max(
@@ -144,7 +146,12 @@ export function fileDrag(
     window.removeEventListener("keydown", escape);
     if (!ev) return;
     if (!moved) {
-      if (!row?.hasAttribute("data-page")) send(source, row ? tab : "shelf");
+      if (
+        !row &&
+        Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5 &&
+        el.contains(document.elementFromPoint(ev.clientX, ev.clientY))
+      )
+        send(source, "shelf");
     } else if (to !== from) reorder?.(from, to);
     else if (
       goal &&

@@ -9,8 +9,6 @@ import {
   type Ref,
 } from "react";
 import { Camera as CameraIcon, Images, GripVertical } from "lucide-react";
-import SoundCheck from "./SoundCheck";
-import type { SoundMode } from "@/lib/scanner/shutter";
 import { wrap, transfer, type Remote } from "comlink";
 import type { ScannerApi } from "@/workers/scanner.worker";
 import { frame, type Quad } from "@/lib/scanner/geometry";
@@ -96,7 +94,6 @@ export default function Scanner({
     [index, pick] = useState(0);
   const [auto, setAuto] = useState(true),
     [front, setFront] = useState(false);
-  const [mode, choose] = useState<SoundMode>();
   const [camera, open] = useState(false),
     [sound, toggle] = useState(false),
     [busy, wait] = useState(false);
@@ -264,8 +261,6 @@ export default function Scanner({
 
           front={front}
           setFront={setFront}
-          mode={mode}
-          choose={choose}
           sound={sound}
           toggle={() => toggle(!sound)}
           detect={detect}
@@ -396,7 +391,22 @@ export default function Scanner({
                 />
               )
             )}
-            <div className="adjust-row">
+            <div className="scan-settings">
+              <div className="inline-tools">
+                <button
+                  className="tool"
+                  onClick={() =>
+                    review
+                      ? preview(false)
+                      : run(async () => {
+                          change({ output: await render(page) });
+                          preview(true);
+                        })
+                  }
+                >
+                  {review ? "四隅を再調整" : "補正を確認"}
+                </button>
+              </div>
               <details className="adjust">
                 <summary>切り取り・回転・色調整</summary>
                 <div className="inline-tools">
@@ -504,37 +514,24 @@ export default function Scanner({
                   </label>
                 </div>
               </details>
-              <div className="inline-tools">
-                <button
-                  className="tool"
-                  onClick={() =>
-                    review
-                      ? preview(false)
-                      : run(async () => {
-                          change({ output: await render(page) });
-                          preview(true);
-                        })
-                  }
-                >
-                  {review ? "四隅を再調整" : "補正を確認"}
-                </button>
-              </div>
-            </div>
-
-            <div className="inline-tools">
-              <label>
-                出力{" "}
-                <select value={ext} onChange={(e) => format(e.target.value)}>
-                  {["pdf", "jpg", "png", "webp"].map((t) => (
-                    <option key={t} value={t}>
-                      {t.toUpperCase()}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <details className="export-settings">
-                <summary>保存設定</summary>
+                <summary>
+                  保存設定<small>{ext.toUpperCase()}</small>
+                </summary>
                 <div className="inline-tools">
+                  <label>
+                    出力{" "}
+                    <select
+                      value={ext}
+                      onChange={(e) => format(e.target.value)}
+                    >
+                      {["pdf", "jpg", "png", "webp"].map((t) => (
+                        <option key={t} value={t}>
+                          {t.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <label>
                     名前{" "}
                     <input
@@ -601,9 +598,7 @@ export default function Scanner({
           </>
         )}
       </fieldset>
-      {process.env.NODE_ENV === "development" && !camera && (
-        <SoundCheck choose={choose} />
-      )}
+
       {busy && (
         <div className="loading-edge" role="status" aria-label="処理中" />
       )}
