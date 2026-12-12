@@ -26,6 +26,7 @@ import { useFeedback } from "./Feedback";
 import Range from "./Range";
 import { fileDrag } from "./fileDrag";
 import Camera, { pixels, sample } from "./Camera";
+import ScanReview, { encodeScan } from "./ScanReview";
 import CornerEditor from "./CornerEditor";
 import {
   asFile,
@@ -115,8 +116,7 @@ export default function Scanner({
   const [review, preview] = useState(false);
   const [custom, aspect] = useState(1.4);
   const page = pages[index];
-  const url = useUrl(page?.original),
-    result = useUrl(page?.output);
+  const url = useUrl(page?.original);
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = strip.current;
@@ -139,7 +139,6 @@ export default function Scanner({
         i === index ? { ...p, output: undefined, ...patch } : p,
       ),
     );
-    preview(false);
   }
   function select(i: number) {
     pick(i);
@@ -196,39 +195,67 @@ export default function Scanner({
     );
     select(replace ? index : pages.length);
   }
-  async function render(p: Page) {
-    if (p.output) return p.output;
-    const canvas = pixels(await decode(p.original), 4096);
-    const ctx = canvas.getContext("2d")!;
-    const src = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    canvas.width = 0;
-    const data = await engine().warp(
-      transfer(src, [src.data.buffer]),
-      p.points,
-      p.ratio,
-      p.mode,
-    );
-    canvas.width = data.width;
-    canvas.height = data.height;
-    ctx.putImageData(data, 0, 0);
-    const blob = await canvasBlob(canvas, "image/png");
-    canvas.width = 0;
-    return asFile(
-      p.turn
-        ? await convertFile(asFile(blob, "page.png"), "png", { rotate: p.turn })
-        : blob,
-      "補正.png",
-    );
-  }
+  const render = useCallback(
+    async (p: Page) => {
+      if (p.output) return p.output;
+      const canvas = pixels(await decode(p.original), 4096);
+      const ctx = canvas.getContext("2d")!;
+      const src = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      canvas.width = 0;
+      const data = await engine().warp(
+        transfer(src, [src.data.buffer]),
+        p.points,
+        p.ratio,
+        p.mode,
+      );
+      canvas.width = data.width;
+      canvas.height = data.height;
+      ctx.putImageData(data, 0, 0);
+      const blob = await canvasBlob(canvas, "image/png");
+      canvas.width = 0;
+      return asFile(
+        p.turn
+          ? await convertFile(asFile(blob, "page.png"), "png", {
+              rotate: p.turn,
+            })
+          : blob,
+        "補正.png",
+      );
+    },
+    [engine],
+  );
+  useEffect(() => {
+    if (!review || !active || !page || page.output) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      render(page).then(
+        (output) => {
+          if (!cancelled)
+            set((prev) =>
+              prev.map((p, i) =>
+                i === index && p === page ? { ...p, output } : p,
+              ),
+            );
+        },
+        (err) => {
+          if (!cancelled) {
+            preview(false);
+            fail(message(err));
+          }
+        },
+      );
+    }, 70);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [review, active, page, index, render, fail]);
   async function output(list = pages) {
     const batch: File[] = [];
     for (const p of list) {
       const source = await render(p);
       const target = ext === "pdf" ? "jpg" : ext;
-      const blob =
-        target === "png"
-          ? source
-          : await convertFile(source, target, { quality });
+      const blob = await encodeScan(source, target, quality);
       batch.push(
         asFile(
           blob,
@@ -388,25 +415,19 @@ export default function Scanner({
                 <Scan size={16} />
                 四隅を調整
               </button>
-              <button
-                aria-pressed={review}
-                onClick={() => {
-                  if (!review)
-                    run(async () => {
-                      change({ output: await render(page) });
-                      preview(true);
-                    });
-                }}
-              >
+              <button aria-pressed={review} onClick={() => preview(true)}>
                 <ScanLine size={16} />
                 補正を確認
               </button>
             </div>
-            {review && page.output ? (
-              <img
-                src={result || undefined}
-                alt="補正結果"
-                className="corrected"
+            {review ? (
+              <ScanReview
+                source={page.output}
+                ext={ext}
+                quality={quality}
+                paper={paper}
+                orientation={orientation}
+                margin={margin}
               />
             ) : (
               url && (
@@ -449,20 +470,10 @@ export default function Scanner({
                   </button>
                   <button
                     className="tool"
-                    onClick={() =>
-                      run(async () => {
-                        const turn = (page.turn + 90) % 360;
-                        change({
-                          turn,
-                          output: await render({
-                            ...page,
-                            turn,
-                            output: undefined,
-                          }),
-                        });
-                        preview(true);
-                      })
-                    }
+                    onClick={() => {
+                      change({ turn: (page.turn + 90) % 360 });
+                      preview(true);
+                    }}
                   >
                     右回転
                   </button>

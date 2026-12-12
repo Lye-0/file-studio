@@ -28,6 +28,28 @@ export async function zipFiles(files: File[]) {
   }
   downloadBlob(await zip.generateAsync({ type: "blob" }), "files.zip");
 }
+export function pdfPageSize(
+  img: { width: number; height: number },
+  paper: string,
+  margin: number,
+  orientation: string,
+) {
+  let [w, h] =
+    paper === "A4"
+      ? [595, 842]
+      : paper === "B5"
+        ? [516, 729]
+        : paper === "Letter"
+          ? [612, 792]
+          : [img.width * 0.75 + margin * 2, img.height * 0.75 + margin * 2];
+  if (
+    orientation !== "auto"
+      ? (orientation === "landscape") !== w > h
+      : paper !== "auto" && img.width > img.height
+  )
+    [w, h] = [h, w];
+  return [w, h] as const;
+}
 export async function composePdf(
   files: File[],
   paper = "auto",
@@ -36,7 +58,7 @@ export async function composePdf(
   orientation = "auto",
 ) {
   if (files.length === 1 && category(files[0]) === "pdf") return files[0];
-  const out = await PDFDocument.create({updateMetadata:false});
+  const out = await PDFDocument.create({ updateMetadata: false });
   for (const file of files) {
     if (category(file) === "pdf") {
       const doc = await PDFDocument.load(await file.arrayBuffer());
@@ -51,20 +73,7 @@ export async function composePdf(
     const bytes = await input.arrayBuffer();
     const img =
       ext === "jpg" ? await out.embedJpg(bytes) : await out.embedPng(bytes);
-    let [w, h] =
-      paper === "A4"
-        ? [595, 842]
-        : paper === "B5"
-          ? [516, 729]
-          : paper === "Letter"
-            ? [612, 792]
-            : [img.width * 0.75 + margin * 2, img.height * 0.75 + margin * 2];
-    if (
-      orientation !== "auto"
-        ? (orientation === "landscape") !== w > h
-        : paper !== "auto" && img.width > img.height
-    )
-      [w, h] = [h, w];
+    const [w, h] = pdfPageSize(img, paper, margin, orientation);
     const page = out.addPage([w, h]);
     const size = img.scaleToFit(w - margin * 2, h - margin * 2);
     page.drawImage(img, {
@@ -111,9 +120,7 @@ export async function pdfImages(
       ? range.split(/[,、]/).map(Number)
       : Array.from({ length: pdf.numPages }, (_, i) => i + 1);
     if (pages.some((n) => !Number.isInteger(n) || n < 1 || n > pdf.numPages))
-      throw Error(
-        "選んだページが見つかりません。ページを選び直してください。",
-      );
+      throw Error("選んだページが見つかりません。ページを選び直してください。");
     const files: File[] = [];
     for (const n of new Set(pages)) {
       if (stop()) break;

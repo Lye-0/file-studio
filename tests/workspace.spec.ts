@@ -795,13 +795,11 @@ test("PDF preview jumps through a long thumbnail strip", async ({ page }) => {
   await page.goto("/");
   const doc = await PDFDocument.create();
   for (let i = 0; i < 40; i++) doc.addPage().drawText("Page " + (i + 1));
-  await page
-    .locator("aside input")
-    .setInputFiles({
-      name: "資料.pdf",
-      mimeType: "application/pdf",
-      buffer: Buffer.from(await doc.save()),
-    });
+  await page.locator("aside input").setInputFiles({
+    name: "資料.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  });
   await page.locator(".entry .file").click();
   const strip = page.locator(".pdf-filmstrip");
   await expect(strip.locator("button")).toHaveCount(40);
@@ -852,4 +850,61 @@ test("scan settings clamp the viewport on close", async ({ page }) => {
     ),
   ).toBeLessThanOrEqual(1);
   await expect(page.locator(".scan .download-main")).toBeInViewport();
+});
+
+test("scan review follows live edits, quality and PDF layout without resizing", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 740 });
+  await page.goto("/?tab=scan");
+  await page.locator(".scan input[type=file]").setInputFiles(await image(page));
+  const review = page.locator(".corrected");
+  const canvas = review.locator("canvas");
+  const ready = async () => {
+    await expect(review).toHaveAttribute("aria-busy", "false");
+    await expect(canvas).toBeVisible();
+    await expect(page.getByText("補正を確認")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  };
+  await page.getByText("補正を確認").click();
+  await ready();
+  const height = await review.evaluate((el) => el.clientHeight);
+  await page.setViewportSize({ width: 393, height: 830 });
+  expect(await review.evaluate((el) => el.clientHeight)).toBe(height);
+  await page.locator(".adjust summary").click();
+  await page.getByText("全範囲", { exact: true }).click();
+  await ready();
+  const ratio = () =>
+    canvas.evaluate((el: HTMLCanvasElement) => el.width / el.height);
+  const pixels = () =>
+    canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL().slice(-3000));
+  expect(await ratio()).toBeGreaterThan(1);
+  await page.locator(".adjust").getByText("右回転").click();
+  await ready();
+  expect(await ratio()).toBeLessThan(1);
+  await page.locator(".adjust").getByLabel("比率").selectOption("1");
+  await ready();
+  expect(await ratio()).toBeCloseTo(1);
+  await page
+    .locator(".adjust")
+    .getByRole("combobox", { name: "色" })
+    .selectOption("白黒");
+  await ready();
+  await page.locator(".export-settings summary").click();
+  const high = await pixels();
+  await page.getByRole("slider", { name: "品質" }).press("Home");
+  await ready();
+  expect(await pixels()).not.toBe(high);
+  await page.locator(".export-settings").getByLabel("用紙").selectOption("A4");
+  await page
+    .locator(".export-settings")
+    .getByLabel("向き")
+    .selectOption("landscape");
+  await ready();
+  expect(await ratio()).toBeCloseTo(842 / 595);
+  expect(await review.evaluate((el) => el.clientHeight)).toBe(height);
+  await review.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/review-live.png" });
 });

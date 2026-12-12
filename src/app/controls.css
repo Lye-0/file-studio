@@ -709,9 +709,39 @@ button:active > .morph-x {
   color: var(--accent-ink);
   box-shadow: 0 1px 4px #08172b25;
 }
+
 .scan .corrected {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(230px, 108vw, 530px);
+  background: #10151e;
+  border-radius: 14px;
+  overflow: hidden;
+  contain: strict;
+}
+.scan .corrected canvas {
+  display: block;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  object-fit: contain;
+  position: absolute;
+}
+.scan .corrected span {
+  position: absolute;
+  bottom: 12px;
+  background: #111827e6;
+  color: white;
+  font-size: 12px;
+  padding: 5px 12px;
   border-radius: 12px;
 }
+@media (orientation: landscape) and (max-height: 500px) {
+  .scan .corrected {
+    height: 260px;
+  }
+}
+
 .studio .scan .scan-settings {
   display: grid;
   gap: 0;

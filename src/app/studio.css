@@ -379,8 +379,7 @@ body {
   margin: auto;
   line-height: 0;
 }
-.photo img,
-.corrected {
+.photo img {
   display: block;
   max-height: 58svh;
   max-width: 100%;
