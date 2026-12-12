@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { PDFDocument, degrees } from "pdf-lib";
 async function image(page: Page, name = "sample.png") {
-  const url = await page.evaluate(() => {
+  const url = await page.evaluate((name) => {
     const canvas = document.createElement("canvas");
     canvas.width = 540;
     canvas.height = 360;
@@ -13,11 +13,11 @@ async function image(page: Page, name = "sample.png") {
     ctx.fillStyle = "#222";
     ctx.font = "24px Arial";
     ctx.fillText("SAMPLE", 100, 100);
-    return canvas.toDataURL();
-  });
+    return canvas.toDataURL(name.endsWith(".jpg") ? "image/jpeg" : "image/png");
+  }, name);
   return {
     name,
-    mimeType: "image/png",
+    mimeType: name.endsWith(".jpg") ? "image/jpeg" : "image/png",
     buffer: Buffer.from(url.split(",")[1], "base64"),
   };
 }
@@ -931,4 +931,59 @@ test("scan review follows live edits, quality and PDF layout without resizing", 
     await page.setViewportSize({ width, height });
     await ready();
   }
+});
+
+test("scan JPEG preview and PDF export without vips", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 790 });
+  await page.goto("/?tab=scan");
+  await page.route("**/vips/**", (r) => r.abort());
+  await page
+    .locator(".scan input[type=file]")
+    .setInputFiles(
+      process.env.SCAN_FIXTURE || (await image(page, "photo.jpg")),
+    );
+  await page.getByText("補正を確認").click();
+  const review = page.locator(".corrected");
+  await expect(review).toHaveAttribute("aria-busy", "false", {
+    timeout: 15000,
+  });
+  await expect(review.locator("canvas")).toBeVisible({ timeout: 1500 });
+  await review.screenshot({ path: "test-results/scan-jpeg.png" });
+  await page.locator(".adjust summary").click();
+  await page.locator(".adjust").getByText("右回転").click();
+  await expect(review).toHaveAttribute("aria-busy", "false", {
+    timeout: 15000,
+  });
+  await expect(review.locator("canvas")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.locator(".scan .download-main").click();
+  const fs = await import("node:fs/promises");
+  const doc = await PDFDocument.load(
+    await fs.readFile(await (await download).path()),
+  );
+  expect(doc.getPageCount()).toBe(1);
+});
+
+test("scan falls back to corrected image when preview canvas is unavailable", async ({
+  page,
+}) => {
+  await page.goto("/?tab=scan");
+  await page.locator(".scan input[type=file]").setInputFiles(await image(page));
+  await expect(page.locator(".corner")).toHaveCount(4);
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      value: function (this: HTMLCanvasElement, ...args: unknown[]) {
+        return this.closest(".corrected")
+          ? null
+          : Reflect.apply(original, this, args);
+      },
+    });
+  });
+  await page.getByText("補正を確認").click();
+  const fallback = page.locator(".corrected img");
+  await expect(fallback).toBeVisible();
+  await expect
+    .poll(() => fallback.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
 });

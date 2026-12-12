@@ -207,20 +207,16 @@ export default function Scanner({
         p.points,
         p.ratio,
         p.mode,
+        p.turn,
       );
       canvas.width = data.width;
       canvas.height = data.height;
       ctx.putImageData(data, 0, 0);
-      const blob = await canvasBlob(canvas, "image/png");
-      canvas.width = 0;
-      return asFile(
-        p.turn
-          ? await convertFile(asFile(blob, "page.png"), "png", {
-              rotate: p.turn,
-            })
-          : blob,
-        "補正.png",
-      );
+      try {
+        return asFile(await canvasBlob(canvas, "image/png"), "補正.png");
+      } finally {
+        canvas.width = 0;
+      }
     },
     [engine],
   );

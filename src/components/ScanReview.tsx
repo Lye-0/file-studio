@@ -1,13 +1,41 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFile } from "@/lib/convert";
-import { pdfPageSize } from "@/lib/workspace";
+import { canvasBlob, pdfPageSize } from "@/lib/workspace";
 
+async function loadScan(blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(Error("画像を読み込めませんでした"));
+      image.src = url;
+    });
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 export async function encodeScan(
   source: File,
   target: string,
   quality: number,
 ) {
-  return target === "png" ? source : convertFile(source, target, { quality });
+  if (target === "png") return source;
+  if (target !== "jpg") return convertFile(source, target, { quality });
+  const image = await loadScan(source);
+  const tmp = document.createElement("canvas");
+  try {
+    tmp.width = image.naturalWidth;
+    tmp.height = image.naturalHeight;
+    const ctx = tmp.getContext("2d");
+    if (!ctx) throw Error("画像を処理できません。サイズを小さくしてください。");
+    ctx.drawImage(image, 0, 0);
+    return await canvasBlob(tmp, "image/jpeg", quality / 100);
+  } finally {
+    tmp.width = 0;
+    image.removeAttribute("src");
+  }
 }
 
 type Settings = {
@@ -19,10 +47,33 @@ type Settings = {
   margin: number;
 };
 
+// A canvas may be unavailable under memory pressure on mobile browsers.
+function DirectPreview({ file }: { file: File }) {
+  const ref = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    ref.current!.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- The temporary object URL belongs to this browser.
+    <img
+      ref={ref}
+      alt="補正結果（画像のみ）"
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "block",
+        objectFit: "contain",
+      }}
+    />
+  );
+}
 export default function ScanReview(settings: Settings) {
   const { source, ext, quality, paper, orientation, margin } = settings;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [painted, setPainted] = useState<Settings>();
+  const [approximate, setApproximate] = useState(false);
   const [failed, setFailed] = useState<Settings>();
   const matches = (previous?: Settings) =>
     previous &&
@@ -38,13 +89,18 @@ export default function ScanReview(settings: Settings) {
     const snapshot = { source, ext, quality, paper, orientation, margin };
     async function draw(file: File) {
       const pdf = ext === "pdf";
-      const blob = await encodeScan(file, pdf ? "jpg" : ext, quality);
-      if (cancelled) return;
-      const url = URL.createObjectURL(blob);
+      let image: HTMLImageElement;
+      let fallback = false;
       try {
-        const image = new Image();
-        image.src = url;
-        await image.decode();
+        const blob = await encodeScan(file, pdf ? "jpg" : ext, quality);
+        if (cancelled) return;
+        image = await loadScan(blob);
+      } catch {
+        if (cancelled) return;
+        image = await loadScan(file);
+        fallback = true;
+      }
+      try {
         if (cancelled || !canvas.current) return;
         const [w, h] = pdf
           ? pdfPageSize(image, paper, margin, orientation)
@@ -69,10 +125,11 @@ export default function ScanReview(settings: Settings) {
           ctx.fillRect(0, 0, w, h);
         }
         ctx.drawImage(image, (w - width) / 2, (h - height) / 2, width, height);
+        setApproximate(fallback);
         setFailed(undefined);
         setPainted(snapshot);
       } finally {
-        URL.revokeObjectURL(url);
+        image.removeAttribute("src");
       }
     }
     const timer = window.setTimeout(() => {
@@ -116,9 +173,14 @@ export default function ScanReview(settings: Settings) {
         aria-label="補正結果"
         hidden={!!error}
       />
-      {(loading || error) && (
+      {error && source && <DirectPreview file={source} />}
+      {(loading || error || approximate) && (
         <span role="status">
-          {error ? "プレビューを表示できません" : "補正中…"}
+          {error
+            ? "補正画像のみ表示中"
+            : loading
+              ? "補正中…"
+              : "圧縮前の画像を表示中"}
         </span>
       )}
     </div>

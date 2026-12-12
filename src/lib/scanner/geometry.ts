@@ -133,7 +133,13 @@ export function projection([a, b, c, d]: Quad) {
     h,
   ];
 }
-export function warp(src: ImageData, q: Quad, ratio: number, mode: string) {
+export function warp(
+  src: ImageData,
+  q: Quad,
+  ratio: number,
+  mode: string,
+  turn = 0,
+) {
   if (!valid(q)) throw Error("四隅の位置を調整してください");
   const { width: w, height: h, data } = src;
   const sides = q.map((p, i) =>
@@ -185,7 +191,16 @@ export function warp(src: ImageData, q: Quad, ratio: number, mode: string) {
       const p = 4 * (t * w + l),
         r = l === w - 1 ? 0 : 4,
         s = t === h - 1 ? 0 : 4 * w,
-        o = 4 * (j * W + i);
+        // Rotate while writing the projected pixels to avoid another full-size buffer.
+        o =
+          4 *
+          (turn === 90
+            ? i * H + H - 1 - j
+            : turn === 180
+              ? W * H - 1 - (j * W + i)
+              : turn === 270
+                ? (W - 1 - i) * H + j
+                : j * W + i);
       let gain = 1;
       if (enhance) {
         const cx = Math.max(0, x / stride - 0.5),
@@ -223,5 +238,7 @@ export function warp(src: ImageData, q: Quad, ratio: number, mode: string) {
       }
       out[o + 3] = 255;
     }
-  return new ImageData(out, W, H);
+  return turn === 90 || turn === 270
+    ? new ImageData(out, H, W)
+    : new ImageData(out, W, H);
 }
