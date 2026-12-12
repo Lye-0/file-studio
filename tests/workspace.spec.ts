@@ -393,6 +393,21 @@ test("PDF pages, dialogs, drop target and slider geometry", async ({
   await page.getByLabel("ファイル名", { exact: true }).fill("sample");
   await page.getByText("変更する", { exact: true }).click();
   await expect(page.locator(".entry")).toContainText("sample.pdf");
+  const thumb = page.locator(".entry .select-file");
+  const filename = page.locator(".entry .file");
+  const width = await filename.evaluate((el) => el.clientWidth);
+  await thumb.click();
+  await expect(thumb).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".file-preview")).toHaveCount(0);
+  await thumb.click();
+  await expect(thumb.locator(".chosen-badge")).toBeVisible();
+  expect(await filename.evaluate((el) => el.clientWidth)).toBe(width);
+  expect(
+    await filename
+      .locator("small")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await page.screenshot({ path: "test-results/shelf.png" });
   await page.locator(".entry .file").click();
   await expect(page.locator("#preview-name")).toHaveText("sample.pdf");
   await page.getByLabel("次のページ").click();

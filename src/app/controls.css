@@ -180,7 +180,7 @@
     transform: translateY(3px);
   }
 }
-.studio .entry[data-chosen="true"] .file > svg {
+.studio .chosen-badge {
   animation: checked-in 0.16s ease-out;
 }
 @keyframes checked-in {
@@ -537,26 +537,42 @@ button:active > .morph-x {
   color: white;
   cursor: grabbing;
 }
+
 .studio .select-file {
+  position: relative;
   display: grid;
   place-items: center;
-  min-height: 44px;
-  min-width: 36px;
+  width: 44px;
+  flex: none;
+  height: 48px;
+  border-radius: 11px;
 }
-.select-file span {
-  border: 1px solid var(--muted);
-  width: 18px;
-  height: 18px;
+.studio .select-file[aria-pressed="true"] .thumb {
+  box-shadow: 0 0 0 2px var(--brand);
+}
+.studio .chosen-badge {
   display: grid;
   place-items: center;
-  border-radius: 6px;
-}
-.select-file[aria-pressed="true"] span {
+  position: absolute;
+  bottom: 2px;
+  right: 0;
   background: var(--brand);
   color: white;
-  border-color: transparent;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid var(--paper);
 }
-
+.entry .file {
+  padding-left: 6px;
+}
+.entry .file small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
 .studio .file-preview {
   width: 780px;
   padding: 16px;

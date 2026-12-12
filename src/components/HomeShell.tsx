@@ -348,18 +348,9 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
                       >
                         <GripVertical size={18} />
                       </button>
-                      <button className="file" onClick={() => setPreview(f)}>
-                        <Thumbnail file={f} />
-                        <span>
-                          <b>{f.name}</b>
-                          <small>
-                            {getExt(f.name).toUpperCase()} ·{" "}
-                            {formatBytes(f.size)}
-                          </small>
-                        </span>
-                      </button>
                       <button
                         className="select-file"
+                        title="選択・解除"
                         aria-label={f.name + " を選択"}
                         aria-pressed={active.includes(f)}
                         onClick={() =>
@@ -370,7 +361,25 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
                           )
                         }
                       >
-                        <span>{active.includes(f) && <Check size={14} />}</span>
+                        <Thumbnail file={f} />
+                        {active.includes(f) && (
+                          <span className="chosen-badge">
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        className="file"
+                        title={f.name + " をプレビュー"}
+                        onClick={() => setPreview(f)}
+                      >
+                        <span>
+                          <b>{f.name}</b>
+                          <small>
+                            {getExt(f.name).toUpperCase()} ·{" "}
+                            {formatBytes(f.size)}
+                          </small>
+                        </span>
                       </button>
                     </div>
                   ))}
