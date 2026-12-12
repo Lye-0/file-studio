@@ -43,3 +43,6 @@ next-env.d.ts
 /.lan/
 /test-results/
 /playwright-report/
+
+# Generated from the production build
+/public/sw.js

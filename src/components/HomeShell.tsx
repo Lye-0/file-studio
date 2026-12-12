@@ -28,7 +28,6 @@ import {
   asFile,
   category,
   composePdf,
-  ordered,
   pdfImages,
   zipFiles,
   message,
@@ -41,7 +40,7 @@ import { formatBytes } from "@/lib/utils/formatBytes";
 import { FeedbackProvider, useFeedback } from "./Feedback";
 import { shelfAddition } from "@/lib/shelf";
 import FilePreview from "./FilePreview";
-import { fileDrag } from "./fileDrag";
+import { fileDrag, dragOrder } from "./fileDrag";
 function ThemeToggle() {
   const [dark, setDark] = useState(false);
   function apply(value: boolean) {
@@ -209,6 +208,15 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
         document.querySelector("article")?.scrollIntoView({ block: "start" });
     });
   }
+  function shelfOrder(from: number, to: number) {
+    const group = active.includes(files[from]) ? active : [files[from]];
+    return dragOrder(
+      files.length,
+      new Set(group.map((file) => files.indexOf(file))),
+      from,
+      to,
+    );
+  }
   function drag(
     e: React.PointerEvent,
     source: Source,
@@ -223,7 +231,7 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
         send,
         tab,
         item
-          ? (from, to) => store((prev) => ordered(prev, from, to))
+          ? (from, to) => store(shelfOrder(from, to).map((i) => files[i]))
           : undefined,
       );
   }
@@ -329,13 +337,14 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
                           e.preventDefault();
                           const next = i + d;
                           if (next < 0 || next >= files.length) return;
-                          store(ordered(files, i, next));
+                          const order = shelfOrder(i, next);
+                          store(order.map((n) => files[n]));
                           requestAnimationFrame(() =>
                             document
                               .querySelectorAll<HTMLButtonElement>(
                                 ".shelf .grip",
                               )
-                              [next]?.focus(),
+                              [order.indexOf(i)]?.focus(),
                           );
                         }}
                         onPointerDown={(e) =>

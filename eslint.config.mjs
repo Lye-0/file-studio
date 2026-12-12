@@ -15,6 +15,7 @@ const eslintConfig = defineConfig([
     "public/ffmpeg/**",
     "public/vips/**",
     "public/pdfjs/**",
+    "public/sw.js",
     "test-results/**",
   ]),
 ]);

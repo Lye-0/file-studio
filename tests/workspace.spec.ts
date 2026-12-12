@@ -26,6 +26,7 @@ async function image(page: Page, name = "sample.png") {
     buffer: Buffer.from(url.split(",")[1], "base64"),
   };
 }
+test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (e) => console.log("PAGE ERROR", e.message));
   page.on("console", (m) => {
@@ -341,6 +342,7 @@ test("drag a thumbnail and reorder", async ({ page }) => {
     .locator("aside input")
     .setInputFiles([await image(page, "a.png"), await image(page, "b.png")]);
   await expect(page.locator(".entry img").first()).toBeVisible();
+  await page.locator(".entry .select-file").last().click();
   const a = await page.locator(".entry .grip").first().boundingBox();
   await page.mouse.move(a!.x + 10, a!.y + 15);
   await page.mouse.down();
@@ -1084,4 +1086,122 @@ test("custom dropdown keyboard, dismissal and narrow layout", async ({
   await paper.click();
   await page.mouse.click(5, 6);
   await expect(menu).toHaveCount(0);
+});
+
+test.describe("PWA", () => {
+  test.use({ serviceWorkers: "allow" });
+  test("installed app loads scan and converts images offline", async ({
+    page,
+    context,
+  }) => {
+    test.skip(!process.env.TEST_BUILD, "production service worker");
+    await page.goto("/");
+    const link = await page.locator("link[rel=manifest]").getAttribute("href");
+    const manifest = await (await page.request.get(link!)).json();
+    expect(manifest.display).toBe("standalone");
+    for (const icon of manifest.icons)
+      expect((await page.request.get(icon.src)).ok()).toBeTruthy();
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await context.setOffline(true);
+    await page.goto("/?tab=scan");
+    await expect(page.locator(".intake-scan")).toBeVisible();
+    await page
+      .locator(".scan input[type=file]")
+      .setInputFiles(await image(page));
+    await page.getByText("補正を確認").click();
+    await expect(page.locator(".corrected")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
+    await page.locator("nav [data-drop=convert]").click();
+    await page
+      .locator("[data-drop=convert] input[type=file]")
+      .setInputFiles(await image(page));
+    await page.getByText("1件を変換").click();
+    await expect(
+      page.locator("[data-drop=convert] .download-main"),
+    ).toBeVisible();
+  });
+});
+test("drag a selection, cancel, reorder and send the group", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .locator("aside input")
+    .setInputFiles(
+      await Promise.all(
+        ["a", "b", "c", "d"].map((n) => image(page, n + ".png")),
+      ),
+    );
+  const rows = page.locator(".shelf .entry");
+  await rows.nth(1).locator(".select-file").click();
+  await rows.nth(3).locator(".select-file").click();
+  const grip = rows.first().locator(".grip");
+  await grip.hover();
+  await page.mouse.down();
+  await page.locator("nav [data-drop=pdf]").hover();
+  await expect(page.locator(".drag-bundle")).toHaveText("2件");
+  await expect(page.locator(".drag-bundle .thumb")).toHaveCount(2);
+  const nav = await page.locator("nav").boundingBox();
+  const bundle = await page.locator(".drag-bundle").boundingBox();
+  expect(bundle!.y).toBeGreaterThan(nav!.y + nav!.height);
+  await page.screenshot({ path: "test-results/multi-drag.png" });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator(".drag-copy")).toHaveCount(0);
+  await expect(rows.first()).toBeVisible();
+  await grip.dragTo(rows.last());
+  await expect(rows.locator("b")).toHaveText([
+    "b.png",
+    "d.png",
+    "a.png",
+    "c.png",
+  ]);
+  await rows
+    .last()
+    .locator(".grip")
+    .dragTo(page.locator("nav [data-drop=pdf]"));
+  await expect(page.locator(".pdf-tile")).toHaveCount(2);
+});
+
+test("touch carries all selected shelf files on mobile", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 393, height: 790 },
+    isMobile: true,
+    hasTouch: true,
+    serviceWorkers: "block",
+  });
+  await page.goto("/");
+  const input = await image(page);
+  await page
+    .locator("aside input")
+    .setInputFiles(
+      Array.from({ length: 4 }, (_, i) => ({ ...input, name: i + ".png" })),
+    );
+  const a = await page.locator(".shelf .grip").first().boundingBox();
+  const b = await page.locator("nav [data-drop=scan]").boundingBox();
+  const client = await page.context().newCDPSession(page);
+  for (const [type, p] of [
+    ["touchStart", a],
+    ["touchMove", b],
+  ] as const) {
+    await client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: [{ x: p!.x + p!.width / 2, y: p!.y + p!.height / 2 }],
+    });
+  }
+  await expect(page.locator(".drag-bundle")).toHaveText("4件");
+  await expect(page.locator(".drag-bundle .thumb")).toHaveCount(3);
+  await page.screenshot({ path: "test-results/multi-touch.png" });
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect(page.locator(".scan [data-page]")).toHaveCount(4);
+  await page.close();
 });
