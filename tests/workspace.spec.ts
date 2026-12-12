@@ -291,9 +291,10 @@ test("scan output only, camera options, sound and theme", async ({ page }) => {
           .some((n) => Math.abs(n) > 0.25);
       if (
         data &&
-        data.length / rate < 0.4 &&
-        peak(0, 0.04) &&
-        peak(0.1, 0.15)
+        data.length / rate < 0.45 &&
+        peak(0.06, 0.1) &&
+        peak(0.14, 0.17) &&
+        peak(0.28, 0.33)
       ) {
         this.addEventListener("ended", () => {
           document.body.dataset.played = String(
