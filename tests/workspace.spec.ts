@@ -273,6 +273,10 @@ test("live document bounds persist after capture and tracks stop", async ({
 test("scan output only, camera options, sound and theme", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?tab=scan");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByLabel("ライトモードに切替").click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.getByLabel("ダークモードに切替").click();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -373,7 +377,7 @@ test("image previews on each tab and TIFF fallback", async ({ page }) => {
     .dragTo(page.locator("nav [data-drop=edit]"));
   await expect(page.locator("[data-drop=edit] img").last()).toBeVisible();
   await page.locator("nav [data-drop=convert]").click();
-  await page.getByLabel("ダークモードに切替").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.screenshot({ path: "test-results/convert.png" });
   await page.setViewportSize({ width: 375, height: 760 });
   await expect(page.locator(".job img").first()).toBeVisible();
@@ -387,7 +391,7 @@ test("PDF pages, dialogs, drop target and slider geometry", async ({
 }) => {
   await page.setViewportSize({ width: 393, height: 780 });
   await page.goto("/");
-  await page.getByLabel("ダークモードに切替").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const doc = await PDFDocument.create();
   for (let i = 0; i < 3; i++)
     doc
@@ -820,7 +824,7 @@ test("visual intake with reduced motion and both themes", async ({ page }) => {
     const before = await read();
     await intake.hover();
     expect(await read()).toEqual(before);
-    if (tab === "pdf") await page.getByLabel("ダークモードに切替").click();
+    if (tab === "pdf") await page.getByLabel("ライトモードに切替").click();
     await page.screenshot({ path: "test-results/intake-" + tab + ".png" });
   }
 });
@@ -1083,7 +1087,7 @@ test("custom dropdown keyboard, dismissal and narrow layout", async ({
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(paper).toHaveText("A4");
-  await page.getByLabel("ダークモードに切替").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await paper.press("Enter");
   await page.keyboard.press("End");
   await page.screenshot({
@@ -1242,7 +1246,7 @@ test("shelf action picker, drag highlights and native image drag guard", async (
 }) => {
   await page.setViewportSize({ width: 393, height: 820 });
   await page.goto("/");
-  await page.getByLabel("ダークモードに切替").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page
     .locator("aside input")
     .setInputFiles([await image(page), await image(page, "other.png")]);
@@ -1609,4 +1613,45 @@ test("audio conversion loads native FFmpeg modules and produces FLAC", async ({
   const fs = await import("node:fs/promises");
   const bytes = await fs.readFile(await (await download).path());
   expect(bytes.subarray(0, 4).toString()).toBe("fLaC");
+});
+
+test("intake keeps file selection across the full drop area", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 844 });
+  for (const tab of ["convert", "edit", "pdf", "scan"]) {
+    await page.goto("/?tab=" + tab);
+    await page.locator(".intake-" + tab).scrollIntoViewIfNeeded();
+    const labels = {
+      convert: "ファイルを選択",
+      edit: "画像を選択",
+      pdf: "PDF・画像を選択",
+      scan: "写真を選択",
+    };
+    const keyboardChooser = page.waitForEvent("filechooser");
+    await page
+      .locator(".intake-" + tab)
+      .getByRole("button", {
+        name: labels[tab as keyof typeof labels],
+        exact: true,
+      })
+      .press("Enter");
+    await (await keyboardChooser).setFiles([]);
+    const box = await page.locator(".intake-" + tab).boundingBox();
+    for (const position of [
+      { x: 12, y: 12 },
+      { x: box!.width - 12, y: box!.height / 2 },
+      { x: box!.width - 12, y: box!.height - 12 },
+    ]) {
+      const chooser = page.waitForEvent("filechooser");
+      await page.locator(".intake-" + tab).click({ position });
+      await (await chooser).setFiles([]);
+    }
+    const chooser = page.waitForEvent("filechooser");
+    await page
+      .locator(".intake-" + tab)
+      .click({ position: { x: box!.width / 2, y: box!.height / 2 } });
+    await (await chooser).setFiles(await image(page));
+    await expect(page.locator(".intake-" + tab)).toHaveCount(0);
+  }
 });

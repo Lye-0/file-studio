@@ -13,11 +13,13 @@ File Studio（ファイル工房）。ブラウザ内で処理する Next.js ア
 - PWA | implemented | manifest.ts、Offline.tsx、scripts/build-offline.mjs。npm run buildでpublic/sw.jsを生成。Chromeのインストール判定と通信遮断時のスキャン・変換を確認。
 
 ## Verification
-- Node 24.22.1。build・型チェック成功、lint はエラー0・画像警告8。単体2件、Chrome統合41件成功。依存監査0件。PDF画像化に長辺4096px・1000万画素の上限と例外時解放、vips取得失敗の再試行に対応。疑似映像で10回撮影、タッチ模擬・幅320/375/390/393px、PCから両待受とHTTPS応答を確認。全形式の網羅試験は未実施。
+- Node 24.22.1。build・型チェック成功、lint はエラー0・画像警告8。単体2件、Chrome統合42件成功。依存監査0件。PDF画像化に長辺4096px・1000万画素の上限と例外時解放、vips取得失敗の再試行に対応。疑似映像で10回撮影、タッチ模擬・幅320/375/390/393px、PCから両待受とHTTPS応答を確認。全形式の網羅試験は未実施。
 
-- 名称 | implemented | GitHub Lye-0/file-studio、Vercel file-studioへ同じIDで改名。package名file-studio。公開URLはfile-studio-lye.vercel.app。新旧URLのHTTP 200を確認。旧URLは互換用に維持。ローカル作業ディレクトリ名は従来のまま。改名コミットは未push、自動デプロイの次回起動は未検証。
+- 名称 | implemented | GitHub Lye-0/file-studio、Vercel file-studioへ同じIDで改名。package名file-studio。公開URLはfile-studio-lye.vercel.app。新旧URLのHTTP 200を確認。旧URLは互換用に維持。ローカル作業ディレクトリ名もfile-studioへ変更済み。改名コミットはorigin/mainに含まれる。自動デプロイの反映状態は別途確認。
 
 点検結果は[プロジェクト点検](features/project-review.md)。
+
+ファイル選択の方針は確定。元のデザイン・全域クリック・DDを維持し、iPhone / Safari標準メニューの黒いぼかしはユーザー了承の許容仕様（2026-12-12）。実験用の拡大・縮尺・専用入力・Files直行案は不採用で撤去済み。詳細は[スマホ実機の確認](tasks/mobile-check.md)。
 
 ## Active handoffs
 - [スマホ実機の確認](tasks/mobile-check.md) | main | 初版の検知・切り取りはユーザー確認あり。改修後の実機は未検証
