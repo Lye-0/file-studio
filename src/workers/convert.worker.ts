@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import * as Comlink from "comlink";
-import { FFmpeg } from "@ffmpeg/ffmpeg";
+import type { FFmpeg } from "@ffmpeg/ffmpeg";
 import { PDFDocument } from "pdf-lib";
 import { pngToIco } from "@/lib/ico";
 import { decodeBmp, encodeBmp } from "@/lib/bmp";
@@ -40,7 +40,10 @@ async function getVips() {
       return await Vips({
         locateFile: (file: string) => `/vips/${file}`,
       });
-    })();
+    })().catch((error: unknown) => {
+      vipsPromise = null;
+      throw error;
+    });
   }
 
   return vipsPromise;
@@ -183,6 +186,11 @@ let ffmpegPromise: Promise<FFmpeg> | null = null;
 async function getFFmpeg() {
   if (!ffmpegPromise) {
     ffmpegPromise = (async () => {
+      // Serve the ESM API with its worker; its dynamic worker URL must not be bundled.
+      const loadModule = new Function("path", "return import(path)") as (
+        path: string,
+      ) => Promise<typeof import("@ffmpeg/ffmpeg")>;
+      const { FFmpeg } = await loadModule("/ffmpeg/index.js");
       const ffmpeg = new FFmpeg();
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 60_000);
@@ -192,7 +200,7 @@ async function getFFmpeg() {
           {
             // Keep the package worker unbundled: Turbopack cannot resolve its
             // dynamic import of ffmpeg-core.js. Use an absolute URL because the
-            // bundled FFmpeg class resolves classWorkerURL against import.meta.url.
+            // native FFmpeg class resolves classWorkerURL against import.meta.url.
             classWorkerURL: new URL("/ffmpeg/worker.js", self.location.origin)
               .href,
             coreURL: "/ffmpeg/ffmpeg-core.js",
@@ -429,7 +437,7 @@ const api = {
       img.delete();
       img = null;
 
-      const pdf = await PDFDocument.create({updateMetadata:false});
+      const pdf = await PDFDocument.create({ updateMetadata: false });
       const embedded = await pdf.embedPng(png);
       const page = pdf.addPage([w, h]);
 

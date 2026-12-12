@@ -1,3 +1,4 @@
+import { exportViewport } from "./pdfRaster";
 import { PDFDocument } from "pdf-lib";
 import { getCategory, getExt, normalizeExt } from "./formats";
 import { convertFile } from "./convert";
@@ -126,18 +127,25 @@ export async function pdfImages(
       if (stop()) break;
       const page = await pdf.getPage(n),
         canvas = document.createElement("canvas");
-      const viewport = page.getViewport({ scale: 2 });
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      await page.render({ canvas, viewport }).promise;
-      files.push(
-        asFile(
-          await canvasBlob(canvas, ext === "png" ? "image/png" : "image/jpeg"),
-          stem(file.name) + "-" + n + "." + ext,
-        ),
-      );
-      canvas.width = 0;
-      page.cleanup();
+      try {
+        const viewport = exportViewport(page);
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        await page.render({ canvas, viewport }).promise;
+        files.push(
+          asFile(
+            await canvasBlob(
+              canvas,
+              ext === "png" ? "image/png" : "image/jpeg",
+            ),
+            stem(file.name) + "-" + n + "." + ext,
+          ),
+        );
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+        page.cleanup();
+      }
     }
     return files;
   } finally {

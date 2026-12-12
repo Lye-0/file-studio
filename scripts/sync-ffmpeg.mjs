@@ -9,9 +9,20 @@ const core = import.meta.resolve("@ffmpeg/core");
 
 await mkdir(destination, { recursive: true });
 await Promise.all([
-  ...["worker.js", "const.js", "errors.js"].map((name) =>
+  ...[
+    "index.js",
+    "classes.js",
+    "types.js",
+    "utils.js",
+    "worker.js",
+    "const.js",
+    "errors.js",
+  ].map((name) =>
     syncRuntime(new URL(name, worker), new URL(name, destination)),
   ),
   syncRuntime(new URL(core), new URL("ffmpeg-core.js", destination)),
-  syncRuntime(new URL(import.meta.resolve("@ffmpeg/core/wasm")), new URL("ffmpeg-core.wasm", destination)),
+  syncRuntime(
+    new URL(import.meta.resolve("@ffmpeg/core/wasm")),
+    new URL("ffmpeg-core.wasm", destination),
+  ),
 ]);

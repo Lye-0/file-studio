@@ -1521,3 +1521,92 @@ test("removing a conversion below the viewport preserves a valid position", asyn
   );
   expect(await page.evaluate(() => window.scrollY)).toBe(250);
 });
+
+test("image conversion recovers after the WASM download fails", async ({
+  page,
+}) => {
+  let blocked = true;
+  await page.route("**/vips/*.wasm", (route) =>
+    blocked ? route.abort() : route.continue(),
+  );
+  await page.goto("/");
+  await page
+    .locator("[data-drop=convert] input[type=file]")
+    .setInputFiles(await image(page));
+  await page.getByRole("button", { name: "1件を変換" }).click();
+  await expect(page.getByRole("button", { name: "再試行" })).toBeVisible();
+  blocked = false;
+  await page.getByRole("button", { name: "再試行" }).click();
+  await expect(page.locator("[data-drop=convert] .download-main")).toBeVisible({
+    timeout: 15000,
+  });
+});
+test("large PDF pages have bounded image dimensions and release canvas on error", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const doc = await PDFDocument.create();
+  doc.addPage([20000, 10000]).drawText("LARGE");
+  const upload = {
+    name: "large.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  };
+  await page
+    .locator("[data-drop=convert] input[type=file]")
+    .setInputFiles(upload);
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
+      if (this.width > 2000 && !document.body.dataset.failedOnce) {
+        document.body.dataset.failedOnce = "yes";
+        (
+          window as unknown as { failedCanvas: HTMLCanvasElement }
+        ).failedCanvas = this;
+        callback(null);
+      } else original.call(this, callback, ...args);
+    };
+  });
+  await page.getByRole("button", { name: "1件を変換" }).click();
+  await expect(page.getByRole("button", { name: "再試行" })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { failedCanvas: HTMLCanvasElement }).failedCanvas
+          .width,
+    ),
+  ).toBe(0);
+  await page.getByRole("button", { name: "再試行" }).click();
+  await expect(
+    page.locator("[data-drop=convert] .download-main"),
+  ).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.locator("[data-drop=convert] .download-main").click();
+  const fs = await import("node:fs/promises");
+  const png = await fs.readFile(await (await download).path());
+  expect(png.readUInt32BE(16)).toBe(4096);
+  expect(png.readUInt32BE(20)).toBe(2048);
+});
+
+test("audio conversion loads native FFmpeg modules and produces FLAC", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  await page.goto("/");
+  await page
+    .locator("[data-drop=convert] input[type=file]")
+    .setInputFiles("public/shutter.wav");
+  await pickOption(
+    page.getByRole("combobox", { name: "shutter.wav 出力形式", exact: true }),
+    "FLAC",
+  );
+  await page.getByRole("button", { name: "1件を変換" }).click();
+  await expect(page.locator("[data-drop=convert] .download-main")).toBeVisible({
+    timeout: 45000,
+  });
+  const download = page.waitForEvent("download");
+  await page.locator("[data-drop=convert] .download-main").click();
+  const fs = await import("node:fs/promises");
+  const bytes = await fs.readFile(await (await download).path());
+  expect(bytes.subarray(0, 4).toString()).toBe("fLaC");
+});
