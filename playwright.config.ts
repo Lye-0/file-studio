@@ -16,7 +16,10 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   webServer: {
-    command: "node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3147",
+    command:
+      "node node_modules/next/dist/bin/next " +
+      (process.env.TEST_BUILD ? "start" : "dev") +
+      " -H 127.0.0.1 -p 3147",
     url: "http://127.0.0.1:3147",
     reuseExistingServer: true,
   },

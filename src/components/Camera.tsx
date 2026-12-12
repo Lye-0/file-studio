@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera as Lens, SwitchCamera, X } from "lucide-react";
+import { SlidersHorizontal, SwitchCamera, X } from "lucide-react";
 import { canvasBlob, asFile, message } from "@/lib/workspace";
 import { frame, type Quad } from "@/lib/scanner/geometry";
+import { shutter } from "@/lib/scanner/shutter";
 import { Outline } from "./CornerEditor";
 
 export function pixels(source: HTMLVideoElement | HTMLImageElement, max = 560) {
@@ -14,18 +15,35 @@ export function pixels(source: HTMLVideoElement | HTMLImageElement, max = 560) {
       ? source.videoHeight
       : source.naturalHeight;
   if (!w || !h) throw Error("画像の準備ができていません");
+  // Mirror object-fit: cover exactly for detection and the saved frame.
+  const aspect =
+    source instanceof HTMLVideoElement && source.clientHeight
+      ? source.clientWidth / source.clientHeight
+      : w / h;
+  const sw = Math.min(w, h * aspect),
+    sh = Math.min(h, w / aspect);
   const scale = Math.min(
     1,
-    max / Math.max(w, h),
-    Math.sqrt(12000000 / (w * h)),
+    max / Math.max(sw, sh),
+    Math.sqrt(12000000 / (sw * sh)),
   );
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(w * scale));
-  canvas.height = Math.max(1, Math.round(h * scale));
+  canvas.width = Math.max(1, Math.round(sw * scale));
+  canvas.height = Math.max(1, Math.round(sh * scale));
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  ctx.drawImage(
+    source,
+    (w - sw) / 2,
+    (h - sh) / 2,
+    sw,
+    sh,
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
   return canvas;
 }
 export function sample(src: HTMLImageElement | HTMLVideoElement) {
@@ -36,24 +54,47 @@ export default function Camera({
   close,
   capture,
   detect,
+  auto,
+  setAuto,
+  fit,
+  setFit,
+  front,
+  setFront,
   sound,
   toggle,
 }: {
   close: () => void;
   capture: (file: File, q: Quad) => void;
   detect: (data: ImageData) => Promise<Quad | null>;
+  auto: boolean;
+  setAuto: (v: boolean) => void;
+  fit: boolean;
+  setFit: (v: boolean) => void;
+  front: boolean;
+  setFront: (v: boolean) => void;
   sound: boolean;
   toggle: () => void;
 }) {
+  const [settings, options] = useState(false);
+
+  const [audioError, setAudioError] = useState("");
+  function playSound() {
+    setAudioError("");
+    void shutter().catch(() =>
+      setAudioError(
+        "撮影音を再生できません。ブラウザの音声設定をご確認ください。",
+      ),
+    );
+  }
   const modal = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = modal.current!;
     el.showModal();
     return () => el.close();
   }, []);
+  const [ratio, setRatio] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
-  const [front, flip] = useState(false),
-    [auto, autoSet] = useState(true);
+
   const [points, show] = useState<Quad | null>(null),
     [error, fail] = useState("");
   const [ready, setReady] = useState(false),
@@ -63,6 +104,8 @@ export default function Camera({
     let cancelled = false,
       stream: MediaStream | undefined;
     const el = video.current!;
+    const resize = () => show(null);
+    window.addEventListener("resize", resize);
     const hide = () => {
       if (document.hidden) close();
     };
@@ -100,6 +143,7 @@ export default function Camera({
     }
     void connect();
     return () => {
+      window.removeEventListener("resize", resize);
       cancelled = true;
       stream?.getTracks().forEach((t) => t.stop());
       el.srcObject = null;
@@ -129,7 +173,7 @@ export default function Camera({
         show(last);
       } catch {
         if (!cancelled) {
-          autoSet(false);
+          setAuto(false);
           show(null);
         }
       } finally {
@@ -140,25 +184,12 @@ export default function Camera({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [ready, auto, detect]);
+  }, [ready, auto, detect, fit, ratio, setAuto]);
   async function shoot() {
     take(true);
     try {
+      if (sound) playSound();
       const canvas = pixels(video.current!, 4096);
-      if (sound) {
-        try {
-          const audio = new AudioContext(),
-            osc = audio.createOscillator(),
-            gain = audio.createGain();
-          gain.gain.value = 0.08;
-          osc.connect(gain).connect(audio.destination);
-          osc.start();
-          osc.stop(audio.currentTime + 0.075);
-          osc.onended = () => void audio.close();
-        } catch {
-          /* Sound is optional. */
-        }
-      }
       const file = asFile(
         await canvasBlob(canvas, "image/jpeg", 0.97),
         "scan-" + Date.now() + ".jpg",
@@ -173,32 +204,40 @@ export default function Camera({
     <dialog
       ref={modal}
       className="camera"
-      onCancel={close}
-      aria-label="撮影"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") close();
+      onCancel={(e) => {
+        if (settings) {
+          e.preventDefault();
+          options(false);
+        } else close();
       }}
+      aria-label="撮影"
     >
-      <div className="line">
-        <button autoFocus aria-label="閉じる" onClick={close}>
-          <X />
-        </button>
-        <b>書類スキャン</b>
-        <button
-          aria-label="カメラ切替"
-          onClick={() => {
-            setReady(false);
-            show(null);
-            fail("");
-            flip(!front);
+      <div
+        className="viewfinder"
+        style={
+          fit && ratio
+            ? {
+                width: "min(100vw, " + ratio * 100 + "dvh)",
+                aspectRatio: ratio,
+              }
+            : { width: "100%", height: "100%" }
+        }
+        onClick={() => options(false)}
+      >
+        <video
+          onResize={(e) => {
+            const v = e.currentTarget;
+            if (v.videoHeight) setRatio(v.videoWidth / v.videoHeight);
           }}
-        >
-          <SwitchCamera />
-        </button>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      <div className="viewfinder">
-        <video ref={video} muted playsInline autoPlay />
+          onLoadedMetadata={(e) => {
+            const v = e.currentTarget;
+            if (v.videoHeight) setRatio(v.videoWidth / v.videoHeight);
+          }}
+          ref={video}
+          muted
+          playsInline
+          autoPlay
+        />
         {points && (
           <>
             <Outline points={points} />
@@ -211,52 +250,99 @@ export default function Camera({
           </>
         )}
       </div>
-      <small>
-        {points ? "書類を検出しました" : "撮影後に四隅を調整できます"}
-      </small>
-      <div className="inline-tools">
-        <label>
-          <input
-            type="checkbox"
-            checked={auto}
-            onChange={() => {
-              show(null);
-              autoSet(!auto);
-            }}
-          />{" "}
-          自動検知
-        </label>
-        <label>
-          <input type="checkbox" checked={sound} onChange={toggle} />{" "}
-          アプリの撮影音
-        </label>
-        {torch !== null && (
-          <button
-            onClick={async () => {
-              try {
-                await (video.current!.srcObject as MediaStream)
-                  .getVideoTracks()[0]
-                  .applyConstraints({
+      <div className="cam-bar">
+        <button autoFocus aria-label="閉じる" onClick={close}>
+          <X size={20} />
+        </button>
+        <button
+          aria-label="カメラ設定"
+          aria-expanded={settings}
+          onClick={() => options(!settings)}
+        >
+          <SlidersHorizontal size={19} />
+        </button>
+      </div>
+      {settings && (
+        <div className="cam-options">
+          <label>
+            書類の自動検知
+            <input
+              type="checkbox"
+              role="switch"
+              checked={auto}
+              onChange={() => {
+                show(null);
+                setAuto(!auto);
+              }}
+            />
+          </label>
+          <label>
+            撮影音
+            <input
+              type="checkbox"
+              role="switch"
+              checked={sound}
+              onChange={() => {
+                if (!sound) playSound();
+                toggle();
+              }}
+            />
+          </label>
+          <label>
+            ライト
+            <input
+              type="checkbox"
+              role="switch"
+              checked={!!torch}
+              disabled={torch === null || !ready}
+              onChange={async () => {
+                const track = (
+                  video.current!.srcObject as MediaStream
+                ).getVideoTracks()[0];
+                try {
+                  await track.applyConstraints({
                     advanced: [{ torch: !torch } as MediaTrackConstraintSet],
                   });
-                light(!torch);
-              } catch {
-                light(null);
-              }
+                  light(!torch);
+                } catch {
+                  fail("ライトを切り替えられませんでした");
+                }
+              }}
+            />
+          </label>
+          <label>
+            画角全体を表示
+            <input
+              type="checkbox"
+              role="switch"
+              checked={fit}
+              onChange={() => {
+                show(null);
+                setFit(!fit);
+              }}
+            />
+          </label>
+          <button
+            onClick={() => {
+              options(false);
+              setReady(false);
+              show(null);
+              fail("");
+              setFront(!front);
             }}
           >
-            ライト {torch ? "ON" : "OFF"}
+            <SwitchCamera size={18} />
+            カメラ切替
           </button>
-        )}
-      </div>
+        </div>
+      )}
+      {(error || audioError) && <p role="alert">{error || audioError}</p>}
       <button
         aria-label="撮影"
         className="shutter"
         disabled={!ready || taking}
         onClick={shoot}
-      >
-        <Lens />
-      </button>
+      />
     </dialog>
   );
 }

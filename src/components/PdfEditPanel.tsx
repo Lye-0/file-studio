@@ -372,72 +372,51 @@ function PdfGroupBlock({
       </div>
 
       {/* Toolbar */}
-      <div className="pdf-toolbar mt-2 flex items-center rounded-xl border border-gray-200 bg-gray-50 sm:mt-3 sm:px-4 sm:py-2.5 pdf-toolbar-pc">
-        <span className="pdf-status whitespace-nowrap text-gray-400 sm:text-xs">
-          {selectedIndex >= 0 ? `${selectedIndex + 1}ページ目` : "選択"}
-        </span>
-        <button
-          type="button"
-          disabled={selectedIndex < 0}
-          onClick={() => rotatePage(-1)}
-          className="pdf-btn-compact whitespace-nowrap"
-        >
-          ↶ 左回転
-        </button>
-        <button
-          type="button"
-          disabled={selectedIndex < 0}
-          onClick={() => rotatePage(1)}
-          className="pdf-btn-compact whitespace-nowrap"
-        >
-          ↷ 右回転
-        </button>
-        <button
-          type="button"
-          disabled={
-            selectedIndex < 0 || selectedIndex === 0 || pages.length < 2
-          }
-          onClick={() => {
-            if (selectedIndex > 0 && selectedIndex < pages.length) {
-              onSplit(group.id, selectedIndex);
-              setSelectedId(null);
-            }
-          }}
-          className="pdf-btn-compact whitespace-nowrap"
-        >
-          分割
-        </button>
-        {/* Spacer */}
-        <div />
-        <button
-          type="button"
-          disabled={selectedIndex < 0}
-          onClick={deletePage}
-          className="pdf-btn-delete whitespace-nowrap"
-        >
-          削除
-        </button>
-      </div>
-
       {selectedIndex >= 0 && (
-        <div className="inline-tools">
+        <div className="pdf-toolbar mt-2 flex items-center rounded-xl border border-gray-200 bg-gray-50 sm:mt-3 sm:px-4 sm:py-2.5 pdf-toolbar-pc">
+          <span className="pdf-status whitespace-nowrap text-gray-400 sm:text-xs">
+            {selectedIndex >= 0 ? `${selectedIndex + 1}ページ目` : "選択"}
+          </span>
           <button
-            className="tool"
-            disabled={selectedIndex === 0}
-            onClick={() =>
-              onPageMove(group.id, selectedIndex, group.id, selectedIndex - 1)
-            }
+            type="button"
+            disabled={selectedIndex < 0}
+            onClick={() => rotatePage(-1)}
+            className="pdf-btn-compact whitespace-nowrap"
           >
-            前へ
+            ↶ 左回転
           </button>
           <button
-            className="tool"
-            disabled={selectedIndex === pages.length - 1}
-            onClick={() =>
-              onPageMove(group.id, selectedIndex, group.id, selectedIndex + 1)
-            }
+            type="button"
+            disabled={selectedIndex < 0}
+            onClick={() => rotatePage(1)}
+            className="pdf-btn-compact whitespace-nowrap"
           >
-            後へ
+            ↷ 右回転
+          </button>
+          <button
+            type="button"
+            disabled={
+              selectedIndex < 0 || selectedIndex === 0 || pages.length < 2
+            }
+            onClick={() => {
+              if (selectedIndex > 0 && selectedIndex < pages.length) {
+                onSplit(group.id, selectedIndex);
+                setSelectedId(null);
+              }
+            }}
+            className="pdf-btn-compact whitespace-nowrap"
+          >
+            分割
+          </button>
+          {/* Spacer */}
+          <div />
+          <button
+            type="button"
+            disabled={selectedIndex < 0}
+            onClick={deletePage}
+            className="pdf-btn-delete whitespace-nowrap"
+          >
+            削除
           </button>
         </div>
       )}
@@ -536,6 +515,21 @@ function PdfGroupBlock({
 
               <button
                 className="pdf-touch"
+                onKeyDown={(e) => {
+                  const delta = ["ArrowLeft", "ArrowUp"].includes(e.key)
+                    ? -1
+                    : ["ArrowRight", "ArrowDown"].includes(e.key)
+                      ? 1
+                      : 0;
+                  if (
+                    delta &&
+                    index + delta >= 0 &&
+                    index + delta < pages.length
+                  ) {
+                    e.preventDefault();
+                    onPageMove(group.id, index, group.id, index + delta);
+                  }
+                }}
                 aria-label={"ページ" + (index + 1) + "をドラッグして移動"}
                 onPointerDown={(e) =>
                   e.currentTarget.setPointerCapture(e.pointerId)
@@ -564,7 +558,7 @@ function PdfGroupBlock({
       </div>
 
       {/* Download + Share buttons */}
-      <div className="mt-3">
+      <div className="mt-3 result-row">
         <Result
           source={async () => [
             asFile(

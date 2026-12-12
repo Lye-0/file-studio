@@ -3,19 +3,16 @@ import { useEffect, useRef, useState } from "react";
 import {
   Plus,
   FolderOpen,
-  ShieldCheck,
+  Moon,
+  Sun,
+  Ellipsis,
   GripVertical,
   Check,
   Download,
   Trash2,
   Archive,
-  ArrowUp,
-  ArrowDown,
   Pencil,
   Layers,
-  FileText,
-  Music,
-  Image as ImageIcon,
   X,
   Share2,
 } from "lucide-react";
@@ -40,21 +37,35 @@ import { getExt } from "@/lib/formats";
 import { downloadBlob } from "@/lib/utils/download";
 import { formatBytes } from "@/lib/utils/formatBytes";
 
-function Thumb({ file }: { file: File }) {
-  const kind = category(file);
+import { fileDrag } from "./fileDrag";
+function ThemeToggle() {
+  const [dark, setDark] = useState(false);
+  function apply(value: boolean) {
+    document.documentElement.dataset.theme = value ? "dark" : "light";
+    setDark(value);
+  }
+  useEffect(() => {
+    let value = matchMedia("(prefers-color-scheme: dark)").matches;
+    try {
+      const saved = localStorage.getItem("studio-theme");
+      if (saved) value = saved === "dark";
+    } catch {}
+    const timer = requestAnimationFrame(() => apply(value));
+    return () => cancelAnimationFrame(timer);
+  }, []);
   return (
-    <span className="thumb">
-      {kind === "pdf" ? (
-        <FileText />
-      ) : kind === "audio" ? (
-        <Music />
-      ) : (
-        <>
-          <ImageIcon />
-          <Thumbnail file={file} />
-        </>
-      )}
-    </span>
+    <button
+      className="theme-toggle"
+      aria-label={dark ? "ライトモードに切替" : "ダークモードに切替"}
+      onClick={() => {
+        apply(!dark);
+        try {
+          localStorage.setItem("studio-theme", dark ? "light" : "dark");
+        } catch {}
+      }}
+    >
+      {dark ? <Sun size={19} /> : <Moon size={19} />}
+    </button>
   );
 }
 export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
@@ -144,7 +155,7 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
         )
       )
         throw Error("対応していない形式が含まれています");
-      add(batch);
+      if (goal !== "scan") add(batch);
       if (goal === "shelf") {
         note(batch.length + "件をファイルに追加しました");
         return;
@@ -176,12 +187,6 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
       change(id);
       if (window.innerWidth <= 820)
         document.querySelector("article")?.scrollIntoView({ block: "start" });
-      note(
-        input.length +
-          "件を" +
-          tabs.find((t) => t.id === id)!.label +
-          "で開きました",
-      );
     });
   }
   function drag(
@@ -190,72 +195,20 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
     title: string,
     item?: File,
   ) {
-    if (!e.isPrimary || e.button !== 0 || busy) return;
-    const el = e.currentTarget as HTMLElement;
-    const pointer = e.pointerId;
-    el.setPointerCapture(pointer);
-    const tag = document.createElement("span");
-    tag.className = "drag-tag";
-    tag.textContent = title;
-    let target: HTMLElement | null = null;
-    function move(ev: PointerEvent) {
-      if (ev.pointerId !== pointer) return;
-      if (
-        !tag.isConnected &&
-        Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5
-      )
-        return;
-      if (!tag.isConnected) {
-        document.body.append(tag);
-        document.body.classList.add("dragging-file");
-      }
-      tag.style.transform =
-        "translate(" + ev.clientX + "px," + ev.clientY + "px)";
-      target?.removeAttribute("data-over");
-      target =
-        document
-          .elementFromPoint(ev.clientX, ev.clientY)
-          ?.closest<HTMLElement>(
-            item ? "[data-index],[data-drop]" : "[data-drop]",
-          ) ?? null;
-      target?.setAttribute("data-over", "");
-    }
-    function end(ev?: PointerEvent) {
-      if (ev && ev.pointerId !== pointer) return;
-      tag.remove();
-      document.body.classList.remove("dragging-file");
-      target?.removeAttribute("data-over");
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", end);
-      el.removeEventListener("lostpointercapture", cancel);
-      window.removeEventListener("keydown", escape);
-      window.removeEventListener("blur", cancel);
-      if (!ev) return;
-      if (!target) {
-        if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5)
-          send(source, item ? tab : "shelf");
-        return;
-      }
-      if (item && target.dataset.index !== undefined)
-        store(
-          ordered(files, files.indexOf(item), Number(target.dataset.index)),
-        );
-      else if (target.dataset.drop) send(source, target.dataset.drop);
-    }
-    function cancel() {
-      end();
-    }
-    function escape(key: KeyboardEvent) {
-      if (key.key === "Escape") cancel();
-    }
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", end);
-    el.addEventListener("lostpointercapture", cancel);
-    window.addEventListener("keydown", escape);
-    window.addEventListener("blur", cancel);
+    if (!busy)
+      fileDrag(
+        e,
+        source,
+        title,
+        send,
+        tab,
+        item
+          ? (from, to) => store((prev) => ordered(prev, from, to))
+          : undefined,
+      );
   }
-  const one = active[0],
-    index = files.indexOf(one);
+  const one = active[0];
+
   function rename() {
     const name = prompt("ファイル名（拡張子を除く）", stem(one.name))?.trim();
     if (!name || /[\\/:*?"<>|]/.test(name)) return;
@@ -297,10 +250,7 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
             ファイル工房
           </h1>
           <AppTabs activeTab={tab} onChange={change} />
-          <small className="privacy">
-            <ShieldCheck size={16} />
-            端末内で処理
-          </small>
+          <ThemeToggle />
           <small className="return-target" data-drop="shelf">
             <FolderOpen size={16} />
             ファイルへ
@@ -339,17 +289,6 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
               </button>
             ) : (
               <>
-                <div className="line">
-                  <button
-                    className="link"
-                    onClick={() =>
-                      select(active.length === files.length ? [] : files)
-                    }
-                  >
-                    {active.length === files.length ? "選択解除" : "すべて選択"}
-                  </button>
-                  <small>{active.length}件選択</small>
-                </div>
                 <div className="shelf">
                   {files.map((f, i) => (
                     <div
@@ -360,7 +299,26 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
                     >
                       <button
                         className="grip"
-                        aria-label={f.name + " をドラッグ、または押して開く"}
+                        aria-label={f.name + " をドラッグ、矢印キーで並べ替え"}
+                        onKeyDown={(e) => {
+                          const d = ["ArrowUp", "ArrowLeft"].includes(e.key)
+                            ? -1
+                            : ["ArrowRight", "ArrowDown"].includes(e.key)
+                              ? 1
+                              : 0;
+                          if (!d) return;
+                          e.preventDefault();
+                          const next = i + d;
+                          if (next < 0 || next >= files.length) return;
+                          store(ordered(files, i, next));
+                          requestAnimationFrame(() =>
+                            document
+                              .querySelectorAll<HTMLButtonElement>(
+                                ".shelf .grip",
+                              )
+                              [next]?.focus(),
+                          );
+                        }}
                         onPointerDown={(e) =>
                           drag(
                             e,
@@ -386,7 +344,7 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
                           )
                         }
                       >
-                        <Thumb file={f} />
+                        <Thumbnail file={f} />
                         <span>
                           <b>{f.name}</b>
                           <small>{formatBytes(f.size)}</small>
@@ -396,100 +354,111 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
                     </div>
                   ))}
                 </div>
-                {!!one && (
-                  <>
-                    <div className="tools">
-                      {active.length === 1 && (
-                        <>
-                          <button aria-label="名前を変更" onClick={rename}>
-                            <Pencil />
-                          </button>
+                <div className="line shelf-footer">
+                  <button
+                    className="link"
+                    onClick={() =>
+                      select(active.length === files.length ? [] : files)
+                    }
+                  >
+                    {active.length === files.length ? "選択解除" : "すべて選択"}
+                  </button>
+                  {one && (
+                    <>
+                      <small>{active.length}件選択</small>
+                      <button
+                        className="more"
+                        aria-label="選択したファイルの操作"
+                        popoverTarget="file-actions"
+                      >
+                        <Ellipsis size={20} />
+                      </button>
+                      <div popover="auto" id="file-actions" className="actions">
+                        <h3>{active.length}件を操作</h3>
+                        <div className="send">
+                          <select
+                            aria-label="開く機能"
+                            value={destination}
+                            onChange={(e) => choose(e.target.value as AppTab)}
+                          >
+                            {tabs.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.label}
+                              </option>
+                            ))}
+                          </select>
                           <button
-                            disabled={!index}
-                            aria-label="前へ"
+                            className="primary"
+                            disabled={busy}
+                            popoverTarget="file-actions"
+                            popoverTargetAction="hide"
                             onClick={() =>
-                              store(ordered(files, index, index - 1))
+                              send(async () => active, destination)
                             }
                           >
-                            <ArrowUp />
+                            開く
                           </button>
+                        </div>
+                        <div
+                          onClick={(e) => {
+                            if ((e.target as Element).closest("button"))
+                              document
+                                .getElementById("file-actions")
+                                ?.hidePopover();
+                          }}
+                        >
+                          {active.length === 1 && (
+                            <button onClick={rename}>
+                              <Pencil />
+                              名前を変更
+                            </button>
+                          )}
                           <button
-                            aria-label="後へ"
-                            disabled={index === files.length - 1}
                             onClick={() =>
-                              store(ordered(files, index, index + 1))
+                              active.forEach((f) => downloadBlob(f, f.name))
                             }
                           >
-                            <ArrowDown />
+                            <Download />
+                            ダウンロード
                           </button>
-                        </>
-                      )}
-                      <button
-                        aria-label="選択を保存"
-                        onClick={() =>
-                          active.forEach((f) => downloadBlob(f, f.name))
-                        }
-                      >
-                        <Download />
-                      </button>
-                      {active.length > 1 && (
-                        <button
-                          aria-label="ZIP保存"
-                          onClick={() => run(() => zipFiles(active))}
-                        >
-                          <Archive />
-                        </button>
-                      )}
-                      {share && (
-                        <button
-                          aria-label="共有"
-                          onClick={() =>
-                            run(() => navigator.share({ files: active }))
-                          }
-                        >
-                          <Share2 />
-                        </button>
-                      )}
-                      <button
-                        aria-label="選択を削除"
-                        onClick={() => {
-                          if (
-                            confirm(
-                              active.length +
-                                "件をファイル一覧から外しますか？",
-                            )
-                          ) {
-                            store(files.filter((f) => !active.includes(f)));
-                            select([]);
-                          }
-                        }}
-                      >
-                        <Trash2 />
-                      </button>
-                    </div>
-                    <div className="send">
-                      <select
-                        aria-label="開く機能"
-                        value={destination}
-                        onChange={(e) => choose(e.target.value as AppTab)}
-                      >
-                        {tabs.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.label}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        className="primary"
-                        disabled={busy}
-                        onClick={() => send(async () => active, destination)}
-                      >
-                        開く
-                      </button>
-                    </div>
-                  </>
-                )}
-                <small className="hint">取っ手をタブへドラッグして開く</small>
+                          {active.length > 1 && (
+                            <button onClick={() => run(() => zipFiles(active))}>
+                              <Archive />
+                              ZIP保存
+                            </button>
+                          )}
+                          {share && (
+                            <button
+                              onClick={() =>
+                                run(() => navigator.share({ files: active }))
+                              }
+                            >
+                              <Share2 />
+                              共有
+                            </button>
+                          )}
+                          <button
+                            className="danger"
+                            onClick={() => {
+                              if (
+                                confirm(
+                                  active.length +
+                                    "件をファイル一覧から外しますか？",
+                                )
+                              ) {
+                                store(files.filter((f) => !active.includes(f)));
+                                select([]);
+                              }
+                            }}
+                          >
+                            <Trash2 />
+                            一覧から削除
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
               </>
             )}
           </aside>

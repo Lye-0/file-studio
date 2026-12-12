@@ -1,4 +1,5 @@
 "use client";
+import Thumbnail from "./Thumbnail";
 import {
   useContext,
   useImperativeHandle,
@@ -169,7 +170,8 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
           {jobs.map(({ file, target, range, error, output, progress }, i) => (
             <div key={i} className="job">
               <div className="line">
-                <b>{file.name}</b>
+                <Thumbnail file={file} />
+                <b title={file.name}>{file.name}</b>
                 <ArrowRight size={16} />
                 <select
                   disabled={busy}
@@ -242,7 +244,8 @@ export default function ConvertPanel({ ref }: { ref: Ref<Receiver> }) {
                   >
                     ⠿
                   </button>
-                  <b>{f.name}</b>
+                  <Thumbnail file={f} />
+                  <b title={f.name}>{f.name}</b>
                   <button
                     className="tool"
                     onClick={() => downloadBlob(f, f.name)}

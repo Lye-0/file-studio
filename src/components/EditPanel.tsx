@@ -698,7 +698,7 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
           </select>
         </label>
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className={file ? "grid gap-4 sm:grid-cols-2" : "empty-editor"}>
         <div className="order-1 rounded-2xl border border-gray-200 bg-white p-5">
           <h3 className="text-sm font-semibold text-gray-700">元画像</h3>
           <div
@@ -825,7 +825,7 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
               }
             />
           </div>
-          <div className="mt-4">
+          <div className="mt-4 result-row">
             {file && (
               <Result
                 source={async () => [
@@ -969,51 +969,39 @@ export default function EditPanel({ ref }: { ref: Ref<Receiver> }) {
           </div>
 
           <div className="mt-4 border-t border-gray-100 pt-4">
-            <h4 className="text-xs font-medium tracking-wide text-gray-600 uppercase">
+            <label className="line">
               回転
-            </h4>
-            <div className="mt-2 grid grid-cols-4 gap-2">
-              {[0, 90, 180, 270].map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => handleRotate(r)}
-                  className={`rounded-lg px-2 py-2 text-sm font-medium ${
-                    rotate === r ? ACTIVE_BTN : INACTIVE_BTN
-                  }`}
-                >
-                  {r}°
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-4 border-t border-gray-100 pt-4">
-            <h4 className="text-xs font-medium tracking-wide text-gray-600 uppercase">
-              反転
-            </h4>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setFlipX((v) => !v)}
-                className={`rounded-lg px-2 py-2 text-sm font-medium ${
-                  flipX ? ACTIVE_BTN : INACTIVE_BTN
-                }`}
+              <select
+                aria-label="回転"
+                value={rotate}
+                onChange={(e) => handleRotate(+e.target.value)}
               >
+                {[0, 90, 180, 270].map((r) => (
+                  <option key={r} value={r}>
+                    {r}°
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="inline-tools mt-2">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={flipX}
+                  onChange={() => setFlipX((v) => !v)}
+                />{" "}
                 左右反転
-              </button>
-              <button
-                type="button"
-                onClick={() => setFlipY((v) => !v)}
-                className={`rounded-lg px-2 py-2 text-sm font-medium ${
-                  flipY ? ACTIVE_BTN : INACTIVE_BTN
-                }`}
-              >
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={flipY}
+                  onChange={() => setFlipY((v) => !v)}
+                />{" "}
                 上下反転
-              </button>
+              </label>
             </div>
           </div>
-
           {showQuality && (
             <div className="mt-4 border-t border-gray-100 pt-4">
               <Slider

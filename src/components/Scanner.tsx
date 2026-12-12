@@ -13,6 +13,7 @@ import type { ScannerApi } from "@/workers/scanner.worker";
 import { frame, type Quad } from "@/lib/scanner/geometry";
 import { Transfer, Result, type Receiver } from "./Transfer";
 import Thumbnail from "./Thumbnail";
+import { fileDrag } from "./fileDrag";
 import Camera, { pixels, sample } from "./Camera";
 import CornerEditor from "./CornerEditor";
 import {
@@ -89,6 +90,9 @@ export default function Scanner({
   const api = useContext(Transfer)!;
   const [pages, set] = useState<Page[]>([]),
     [index, pick] = useState(0);
+  const [auto, setAuto] = useState(true),
+    [fit, setFit] = useState(false),
+    [front, setFront] = useState(false);
   const [camera, open] = useState(false),
     [sound, toggle] = useState(false),
     [busy, wait] = useState(false);
@@ -175,7 +179,7 @@ export default function Scanner({
   }));
   function capture(original: File, points: Quad) {
     const next = { original, points, mode: "カラー", ratio: 0, turn: 0 };
-    api.add([original]);
+
     close();
     set(
       replace
@@ -251,6 +255,12 @@ export default function Scanner({
         <Camera
           close={close}
           capture={capture}
+          auto={auto}
+          setAuto={setAuto}
+          fit={fit}
+          setFit={setFit}
+          front={front}
+          setFront={setFront}
           sound={sound}
           toggle={() => toggle(!sound)}
           detect={detect}
@@ -296,16 +306,22 @@ export default function Scanner({
                 <div key={i} data-page={i} className="inline-tools">
                   <button
                     className="grip"
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowLeft" && i > 0) move(i, i - 1);
+                      if (e.key === "ArrowRight" && i < pages.length - 1)
+                        move(i, i + 1);
+                    }}
                     aria-label="ページを移動"
                     onPointerDown={(e) =>
-                      e.currentTarget.setPointerCapture(e.pointerId)
+                      fileDrag(
+                        e,
+                        () => output([p]),
+                        "補正結果",
+                        api.send,
+                        "scan",
+                        move,
+                      )
                     }
-                    onPointerUp={(e) => {
-                      const to = document
-                        .elementFromPoint(e.clientX, e.clientY)
-                        ?.closest<HTMLElement>("[data-page]")?.dataset.page;
-                      if (to !== undefined) move(i, +to);
-                    }}
                   >
                     <GripVertical size={16} />
                   </button>
@@ -316,43 +332,37 @@ export default function Scanner({
                 </div>
               ))}
             </div>
-            <div className="inline-tools">
-              <button disabled={!index} onClick={() => move(index, index - 1)}>
-                前へ
-              </button>
-              <button
-                disabled={index === pages.length - 1}
-                onClick={() => move(index, index + 1)}
-              >
-                後へ
-              </button>
-              <button
-                onClick={() => {
-                  set([...pages, { ...page }]);
-                  select(pages.length);
-                }}
-              >
-                複製
-              </button>
-              <button
-                onClick={() => {
-                  retake(true);
-                  open(true);
-                }}
-              >
-                撮り直す
-              </button>
-              <button
-                onClick={() => {
-                  if (confirm("このページを削除しますか？")) {
-                    set(pages.filter((p) => p !== page));
-                    select(Math.max(0, index - 1));
-                  }
-                }}
-              >
-                削除
-              </button>
-            </div>
+            <details className="page-options">
+              <summary>{index + 1} ページ目の操作</summary>
+              <div className="inline-tools">
+                <button
+                  onClick={() => {
+                    set([...pages, { ...page }]);
+                    select(pages.length);
+                  }}
+                >
+                  複製
+                </button>
+                <button
+                  onClick={() => {
+                    retake(true);
+                    open(true);
+                  }}
+                >
+                  撮り直す
+                </button>
+                <button
+                  onClick={() => {
+                    if (confirm("このページを削除しますか？")) {
+                      set(pages.filter((p) => p !== page));
+                      select(Math.max(0, index - 1));
+                    }
+                  }}
+                >
+                  削除
+                </button>
+              </div>
+            </details>
             {review && page.output ? (
               <img
                 src={result || undefined}
@@ -369,127 +379,132 @@ export default function Scanner({
                 />
               )
             )}
-            <div className="inline-tools">
-              <button
-                className="tool"
-                onClick={() =>
-                  run(async () => {
-                    const points = await detect(
-                      sample(await decode(page.original)),
-                    );
-                    if (!points)
-                      throw Error(
-                        "書類を検出できません。白い点を動かしてください。",
-                      );
-                    change({ points });
-                  })
-                }
-              >
-                再検知
-              </button>
-              <button
-                className="tool"
-                onClick={() => change({ points: frame(0) })}
-              >
-                全範囲
-              </button>
-              <button
-                className="tool"
-                onClick={() =>
-                  run(async () => {
-                    const turn = (page.turn + 90) % 360;
-                    change({
-                      turn,
-                      output: await render({
-                        ...page,
-                        turn,
-                        output: undefined,
-                      }),
-                    });
-                    preview(true);
-                  })
-                }
-              >
-                右回転
-              </button>
-              <label>
-                比率{" "}
-                <select
-                  value={page.custom ? "custom" : page.ratio}
-                  onChange={(e) =>
-                    change({
-                      custom: e.target.value === "custom",
-                      ratio:
-                        e.target.value === "custom" ? custom : +e.target.value,
-                    })
-                  }
-                >
-                  <option value={0}>自動</option>
-                  <option value={210 / 297}>A4</option>
-                  <option value={182 / 257}>B5</option>
-                  <option value={8.5 / 11}>Letter</option>
-                  <option value={1}>正方形</option>
-                  <option value="custom">カスタム</option>
-                </select>
-              </label>
-              {page.custom && (
-                <label>
-                  幅 / 高さ{" "}
-                  <input
-                    type="number"
-                    min=".1"
-                    max="10"
-                    step=".01"
-                    value={page.ratio}
-                    onChange={(e) => {
-                      const ratio = Math.max(
-                        0.1,
-                        Math.min(10, +e.target.value),
-                      );
-                      aspect(ratio);
-                      change({ ratio });
-                    }}
-                  />
-                </label>
-              )}
-              <label>
-                色{" "}
-                <select
-                  value={page.mode}
-                  onChange={(e) => change({ mode: e.target.value })}
-                >
-                  {[
-                    "カラー",
-                    "補正",
-                    "グレー",
-                    "白黒",
-                    "影を軽減",
-                    "文字を強調",
-                  ].map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="primary"
-                onClick={() =>
-                  review
-                    ? preview(false)
-                    : run(async () => {
-                        change({ output: await render(page) });
+            <div className="adjust-row">
+              <details className="adjust">
+                <summary>切り取り・回転・色調整</summary>
+                <div className="inline-tools">
+                  <button
+                    className="tool"
+                    onClick={() =>
+                      run(async () => {
+                        const points = await detect(
+                          sample(await decode(page.original)),
+                        );
+                        if (!points)
+                          throw Error(
+                            "書類を検出できません。白い点を動かしてください。",
+                          );
+                        change({ points });
+                      })
+                    }
+                  >
+                    再検知
+                  </button>
+                  <button
+                    className="tool"
+                    onClick={() => change({ points: frame(0) })}
+                  >
+                    全範囲
+                  </button>
+                  <button
+                    className="tool"
+                    onClick={() =>
+                      run(async () => {
+                        const turn = (page.turn + 90) % 360;
+                        change({
+                          turn,
+                          output: await render({
+                            ...page,
+                            turn,
+                            output: undefined,
+                          }),
+                        });
                         preview(true);
                       })
-                }
-              >
-                {review ? "四隅を再調整" : "補正を確認"}
-              </button>
+                    }
+                  >
+                    右回転
+                  </button>
+                  <label>
+                    比率{" "}
+                    <select
+                      value={page.custom ? "custom" : page.ratio}
+                      onChange={(e) =>
+                        change({
+                          custom: e.target.value === "custom",
+                          ratio:
+                            e.target.value === "custom"
+                              ? custom
+                              : +e.target.value,
+                        })
+                      }
+                    >
+                      <option value={0}>自動</option>
+                      <option value={210 / 297}>A4</option>
+                      <option value={182 / 257}>B5</option>
+                      <option value={8.5 / 11}>Letter</option>
+                      <option value={1}>正方形</option>
+                      <option value="custom">カスタム</option>
+                    </select>
+                  </label>
+                  {page.custom && (
+                    <label>
+                      幅 / 高さ{" "}
+                      <input
+                        type="number"
+                        min=".1"
+                        max="10"
+                        step=".01"
+                        value={page.ratio}
+                        onChange={(e) => {
+                          const ratio = Math.max(
+                            0.1,
+                            Math.min(10, +e.target.value),
+                          );
+                          aspect(ratio);
+                          change({ ratio });
+                        }}
+                      />
+                    </label>
+                  )}
+                  <label>
+                    色{" "}
+                    <select
+                      value={page.mode}
+                      onChange={(e) => change({ mode: e.target.value })}
+                    >
+                      {[
+                        "カラー",
+                        "補正",
+                        "グレー",
+                        "白黒",
+                        "影を軽減",
+                        "文字を強調",
+                      ].map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </details>
+              <div className="inline-tools">
+                <button
+                  className="tool"
+                  onClick={() =>
+                    review
+                      ? preview(false)
+                      : run(async () => {
+                          change({ output: await render(page) });
+                          preview(true);
+                        })
+                  }
+                >
+                  {review ? "四隅を再調整" : "補正を確認"}
+                </button>
+              </div>
             </div>
-            <hr />
+
             <div className="inline-tools">
-              <label>
-                名前{" "}
-                <input value={name} onChange={(e) => rename(e.target.value)} />
-              </label>
               <label>
                 出力{" "}
                 <select value={ext} onChange={(e) => format(e.target.value)}>
@@ -500,58 +515,71 @@ export default function Scanner({
                   ))}
                 </select>
               </label>
-              {ext !== "png" && (
-                <label>
-                  品質 {quality}%{" "}
-                  <input
-                    type="range"
-                    min="1"
-                    max="100"
-                    value={quality}
-                    onChange={(e) => adjust(+e.target.value)}
-                  />
-                </label>
-              )}
-              {ext === "pdf" && (
-                <>
+              <details className="export-settings">
+                <summary>保存設定</summary>
+                <div className="inline-tools">
                   <label>
-                    用紙{" "}
-                    <select
-                      value={paper}
-                      onChange={(e) => size(e.target.value)}
-                    >
-                      <option value="auto">自動</option>
-                      <option>A4</option>
-                      <option>B5</option>
-                      <option>Letter</option>
-                    </select>
+                    名前{" "}
+                    <input
+                      value={name}
+                      onChange={(e) => rename(e.target.value)}
+                    />
                   </label>
-                  <label>
-                    向き{" "}
-                    <select
-                      value={orientation}
-                      onChange={(e) => orient(e.target.value)}
-                    >
-                      <option value="auto">自動</option>
-                      <option value="portrait">縦</option>
-                      <option value="landscape">横</option>
-                    </select>
-                  </label>
-                  <label>
-                    余白{" "}
-                    <select
-                      value={margin}
-                      onChange={(e) => pad(+e.target.value)}
-                    >
-                      <option value={0}>なし</option>
-                      <option value={14}>5 mm</option>
-                      <option value={28}>10 mm</option>
-                    </select>
-                  </label>
-                </>
-              )}
+                  {ext !== "png" && (
+                    <label>
+                      品質 {quality}%{" "}
+                      <input
+                        type="range"
+                        min="1"
+                        max="100"
+                        value={quality}
+                        onChange={(e) => adjust(+e.target.value)}
+                      />
+                    </label>
+                  )}
+                  {ext === "pdf" && (
+                    <>
+                      <label>
+                        用紙{" "}
+                        <select
+                          value={paper}
+                          onChange={(e) => size(e.target.value)}
+                        >
+                          <option value="auto">自動</option>
+                          <option>A4</option>
+                          <option>B5</option>
+                          <option>Letter</option>
+                        </select>
+                      </label>
+                      <label>
+                        向き{" "}
+                        <select
+                          value={orientation}
+                          onChange={(e) => orient(e.target.value)}
+                        >
+                          <option value="auto">自動</option>
+                          <option value="portrait">縦</option>
+                          <option value="landscape">横</option>
+                        </select>
+                      </label>
+                      <label>
+                        余白{" "}
+                        <select
+                          value={margin}
+                          onChange={(e) => pad(+e.target.value)}
+                        >
+                          <option value={0}>なし</option>
+                          <option value={14}>5 mm</option>
+                          <option value={28}>10 mm</option>
+                        </select>
+                      </label>
+                    </>
+                  )}
+                </div>
+              </details>{" "}
             </div>
             <div className="inline-tools">
+              <Result source={() => output()} />
               <button
                 className="primary"
                 onClick={() =>
@@ -562,15 +590,20 @@ export default function Scanner({
                   })
                 }
               >
-                {ext === "pdf" ? "1つのPDFに保存" : "全画像を保存"}
+                {ext === "pdf"
+                  ? "1つのPDFに保存"
+                  : pages.length === 1
+                    ? "画像を保存"
+                    : "全画像を保存"}
               </button>
-              {ext !== "pdf" && (
+              {ext !== "pdf" && pages.length > 1 && (
                 <>
                   <button
                     className="tool"
                     onClick={() =>
                       run(async () => {
                         const [f] = await output([page]);
+                        api.add([f]);
                         downloadBlob(f, f.name);
                       })
                     }
@@ -579,19 +612,18 @@ export default function Scanner({
                   </button>
                   <button
                     className="tool"
-                    onClick={() => run(async () => zipFiles(await output()))}
+                    onClick={() =>
+                      run(async () => {
+                        const files = await output();
+                        await zipFiles(files);
+                        api.add(files);
+                      })
+                    }
                   >
                     ZIP保存
                   </button>
                 </>
               )}
-              <Result source={() => output()} />
-              <button
-                className="tool"
-                onClick={() => api.send(() => output(), "pdf")}
-              >
-                PDF編集で開く
-              </button>
             </div>
           </>
         )}

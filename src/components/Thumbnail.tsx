@@ -1,4 +1,56 @@
 import { useEffect, useRef } from "react";
+import { FileText, ImageIcon, Music } from "lucide-react";
+import { category } from "@/lib/workspace";
+import { getPdfjs } from "@/lib/utils/pdfjs";
+import { convertFile } from "@/lib/convert";
+
+async function preview(file: File) {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d")!;
+  if (category(file) === "pdf") {
+    const lib = await getPdfjs();
+    const task = lib.getDocument({ data: await file.arrayBuffer() });
+    try {
+      const page = await (await task.promise).getPage(1);
+      const { width, height } = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({
+        scale: 128 / Math.max(width, height),
+      });
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+    } finally {
+      await task.destroy();
+    }
+  } else {
+    const img = new Image();
+    let url = URL.createObjectURL(file);
+    try {
+      img.src = url;
+      try {
+        await img.decode();
+      } catch {
+        URL.revokeObjectURL(url);
+        url = URL.createObjectURL(await convertFile(file, "png", {}));
+        img.src = url;
+        await img.decode();
+      }
+      const scale = Math.min(
+        1,
+        128 / Math.max(img.naturalWidth, img.naturalHeight),
+      );
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    } finally {
+      URL.revokeObjectURL(url);
+      img.removeAttribute("src");
+    }
+  }
+  return canvas.toDataURL("image/jpeg", 0.86);
+}
 
 // Decode at most one source at a time, and keep only small previews in the list.
 let pending = Promise.resolve();
@@ -8,36 +60,17 @@ export default function Thumbnail({ file }: { file: File }) {
   useEffect(() => {
     const element = image.current!;
     element.hidden = true;
+    if (category(file) === "audio") return;
     let cancelled = false;
     pending = pending
       .then(async () => {
         if (cancelled) return;
         let thumb = cache.get(file);
         if (!thumb) {
-          const img = new Image();
-          const url = URL.createObjectURL(file);
-          try {
-            img.src = url;
-            await img.decode();
-            if (cancelled) return;
-            const canvas = document.createElement("canvas");
-            const scale = Math.min(
-              1,
-              128 / Math.max(img.naturalWidth, img.naturalHeight),
-            );
-            canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-            canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-            const ctx = canvas.getContext("2d")!;
-            ctx.fillStyle = "white";
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            thumb = canvas.toDataURL("image/jpeg", 0.8);
-            cache.set(file, thumb);
-          } finally {
-            URL.revokeObjectURL(url);
-            img.removeAttribute("src");
-          }
+          thumb = await preview(file);
+          cache.set(file, thumb);
         }
+        if (cancelled) return;
         element.src = thumb;
         element.hidden = false;
       })
@@ -48,5 +81,16 @@ export default function Thumbnail({ file }: { file: File }) {
       cancelled = true;
     };
   }, [file]);
-  return <img ref={image} alt="" />;
+  return (
+    <span className="thumb">
+      {category(file) === "audio" ? (
+        <Music />
+      ) : category(file) === "pdf" ? (
+        <FileText />
+      ) : (
+        <ImageIcon />
+      )}
+      <img ref={image} alt="" />
+    </span>
+  );
 }

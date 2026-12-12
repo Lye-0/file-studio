@@ -43,9 +43,10 @@ test("convert two files and merge", async ({ page }) => {
   });
   await page
     .locator("[data-drop=pdf]")
-    .getByText("ファイルに追加", { exact: true })
-    .click();
+    .locator(".result-grip")
+    .dragTo(page.locator("aside h2"));
   await expect(page.locator(".shelf")).toContainText("edited.pdf");
+  await expect(page.locator(".shelf img").last()).toBeVisible();
 });
 test("drag to scanner and save two pages", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -58,7 +59,9 @@ test("drag to scanner and save two pages", async ({ page }) => {
   await page.locator(".corner").first().press("ArrowRight");
   await page.getByText("補正を確認").click();
   await expect(page.locator(".corrected")).toBeVisible();
+  await page.locator(".page-options summary").click();
   await page.getByText("複製", { exact: true }).click();
+  await page.evaluate(() => scrollTo(0, 0));
   await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     390,
@@ -78,6 +81,7 @@ test("camera frame and stream cleanup", async ({ page }) => {
   await page.getByRole("button", { name: "撮影", exact: true }).click();
   await expect(page.locator(".corner")).toHaveCount(4);
   await expect(page.locator("video")).toHaveCount(0);
+  await expect(page.locator(".entry")).toHaveCount(0);
 });
 test("source PDF rotation is preserved", async ({ page }) => {
   await page.goto("/?tab=pdf");
@@ -113,12 +117,10 @@ test("edit, drag result to storage, open via keyboard", async ({ page }) => {
   await page
     .locator("[data-drop=edit] input[type=file]")
     .setInputFiles(await image(page));
-  await page
-    .locator("[data-drop=edit]")
-    .getByText("90°", { exact: true })
-    .click();
+  await page.locator("[data-drop=edit]").getByLabel("回転").selectOption("90");
   await page.locator("[data-drop=edit] .grip").dragTo(page.locator("aside h2"));
   await expect(page.locator(".entry")).toHaveCount(2, { timeout: 10000 });
+  await page.getByLabel("選択したファイルの操作").press("Enter");
   await page.getByLabel("開く機能").selectOption("scan");
   await page.getByText("開く", { exact: true }).press("Enter");
   await expect(page.locator(".corner")).toHaveCount(4);
@@ -133,7 +135,11 @@ test("ten scans and mobile overflow", async ({ page }) => {
       Array.from({ length: 10 }, (_, i) => ({ ...img, name: i + "-page.png" })),
     );
   await expect(page.locator(".strip img")).toHaveCount(10);
-  await page.getByText("PDF編集で開く", { exact: true }).click();
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await page
+    .locator(".scan .result-grip")
+    .dragTo(page.locator("nav [data-drop=pdf]"));
   await expect(
     page.locator("[data-drop=pdf]").getByText("10ページ", { exact: true }),
   ).toBeVisible({ timeout: 14000 });
@@ -165,6 +171,8 @@ test("touch drag on narrow screen and ZIP export", async ({ browser }) => {
     });
   }
   await expect(page.locator(".corner")).toHaveCount(4);
+  await page.locator(".page-options summary").click();
+  await page.getByText("複製", { exact: true }).click();
   await page.locator(".scan").getByLabel("出力").selectOption("png");
   const dl = page.waitForEvent("download");
   await page.locator(".scan").getByText("ZIP保存").click();
@@ -233,4 +241,90 @@ test("live document bounds persist after capture and tracks stop", async ({
     );
   }
   await expect(page.locator(".strip img")).toHaveCount(10);
+});
+
+test("scan output only, camera options, sound and theme", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?tab=scan");
+  await page.getByLabel("ダークモードに切替").click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByText("カメラを起動").click();
+  await expect(page.locator(".shutter")).toBeEnabled();
+  await expect(page.locator(".cam-options")).toHaveCount(0);
+  const video = await page.locator("video").boundingBox();
+  expect(video!.height).toBeGreaterThan(820);
+  await page.getByLabel("カメラ設定").click();
+  await expect(page.getByRole("switch")).toHaveCount(4);
+  await page.evaluate(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = async function () {
+      await play.call(this);
+      if (this instanceof HTMLAudioElement)
+        this.onended = () => {
+          document.body.dataset.played = String(
+            Number(document.body.dataset.played || 0) + 1,
+          );
+        };
+    };
+  });
+  await page.getByRole("switch", { name: "画角全体を表示" }).click();
+  await expect
+    .poll(async () => (await page.locator("video").boundingBox())!.height)
+    .toBeLessThan(500);
+  await page.getByRole("switch", { name: "画角全体を表示" }).click();
+  await page.getByRole("switch", { name: "撮影音" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-played", "1");
+  await page.screenshot({ path: "test-results/camera.png" });
+  await page.locator(".shutter").click();
+  await expect(page.locator("body")).toHaveAttribute("data-played", "2");
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await page.locator(".scan").getByLabel("出力").selectOption("png");
+  await page.getByText("画像を保存", { exact: true }).click();
+  await expect(page.locator(".entry")).toHaveCount(1);
+  await expect(page.locator(".entry img")).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.screenshot({ path: "test-results/night.png", fullPage: true });
+});
+test("drag a thumbnail and reorder", async ({ page }) => {
+  await page.goto("/");
+  await page
+    .locator("aside input")
+    .setInputFiles([await image(page, "a.png"), await image(page, "b.png")]);
+  await expect(page.locator(".entry img").first()).toBeVisible();
+  const a = await page.locator(".entry .grip").first().boundingBox();
+  await page.mouse.move(a!.x + 10, a!.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(a!.x + 12, a!.y + 82, { steps: 10 });
+  await expect(page.locator(".drag-copy img")).toBeVisible();
+  await page.mouse.up();
+  await expect(page.locator(".entry").first()).toContainText("b.png");
+  await expect(page.locator(".drag-copy")).toHaveCount(0);
+});
+
+test("image previews on each tab and TIFF fallback", async ({ page }) => {
+  await page.goto("/");
+  await page
+    .locator("[data-drop=convert] input[type=file]")
+    .setInputFiles(await image(page));
+  await expect(page.locator(".job img")).toBeVisible();
+  await page.locator(".job select").selectOption("tiff");
+  await page.getByRole("button", { name: "1件を変換" }).click();
+  await expect(page.locator(".job img")).toHaveCount(2);
+  await expect(page.locator(".job img").last()).toBeVisible();
+  await expect(page.locator(".entry")).toHaveCount(2);
+  await expect(page.locator(".entry img").last()).toBeVisible();
+  await page
+    .locator(".entry .grip")
+    .last()
+    .dragTo(page.locator("nav [data-drop=edit]"));
+  await expect(page.locator("[data-drop=edit] img").last()).toBeVisible();
+  await page.locator("nav [data-drop=convert]").click();
+  await page.getByLabel("ダークモードに切替").click();
+  await page.screenshot({ path: "test-results/convert.png" });
+  await page.setViewportSize({ width: 375, height: 760 });
+  await expect(page.locator(".job img").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
 });

@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { GripVertical, FolderPlus } from "lucide-react";
+import { GripVertical } from "lucide-react";
 export type Receiver = { open: (files: File[]) => void | Promise<void> };
 export type Source = () => Promise<File[]>;
 export const Transfer = createContext<{
@@ -12,31 +12,20 @@ export const Transfer = createContext<{
   send: (source: Source, goal?: string) => void;
   add: (files: File[]) => void;
 } | null>(null);
-export function Result({
-  source,
-  label = "ファイルに追加",
-}: {
-  source: Source;
-  label?: string;
-}) {
+export function Result({ source }: { source: Source }) {
   const api = useContext(Transfer)!;
   return (
-    <div className="inline-tools">
-      <button
-        type="button"
-        className="grip"
-        aria-label="結果をドラッグ、または押してファイルに追加"
-        onPointerDown={(e) => api.drag(e, source, "作成したファイル")}
-        onClick={(e) => {
-          if (!e.detail) api.send(source);
-        }}
-      >
-        <GripVertical size={19} />
-      </button>
-      <button type="button" className="tool" onClick={() => api.send(source)}>
-        <FolderPlus size={17} />
-        {label}
-      </button>
-    </div>
+    <button
+      type="button"
+      className="grip result-grip"
+      title="ファイル一覧やタブへドラッグ"
+      aria-label="結果をドラッグ、Enterで一覧へ"
+      onPointerDown={(e) => api.drag(e, source, "編集結果")}
+      onClick={(e) => {
+        if (!e.detail) api.send(source);
+      }}
+    >
+      <GripVertical size={19} />
+    </button>
   );
 }
