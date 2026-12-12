@@ -1366,13 +1366,11 @@ test("PDF edge scroll stops on cancel", async ({ page }) => {
   await page.goto("/?tab=pdf");
   const doc = await PDFDocument.create();
   for (let i = 0; i < 12; i++) doc.addPage();
-  await page
-    .locator("[data-drop=pdf] input[type=file]")
-    .setInputFiles({
-      name: "pages.pdf",
-      mimeType: "application/pdf",
-      buffer: Buffer.from(await doc.save()),
-    });
+  await page.locator("[data-drop=pdf] input[type=file]").setInputFiles({
+    name: "pages.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  });
   await page.locator(".page-grip").first().hover();
   const initial = await page.evaluate(() => scrollY);
   await page.mouse.down();
@@ -1391,4 +1389,135 @@ test("PDF edge scroll stops on cancel", async ({ page }) => {
       ),
   );
   expect(await page.evaluate(() => scrollY)).toBe(end);
+});
+
+// Chromium normally clamps immediately. Model the stale scroll offset seen
+// on mobile Safari so a missing application correction fails this test.
+async function holdBottom(page: Page) {
+  await page.evaluate(async () => {
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    const root = document.documentElement;
+    window.scrollTo(0, root.scrollHeight);
+    const before = window.scrollY;
+    if (!before) throw Error("Expected a scrollable workspace");
+    const original = Object.getOwnPropertyDescriptor(window, "scrollY")!;
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      get: () => before,
+    });
+    const scroll = window.scrollTo.bind(window);
+    window.scrollTo = ((options: ScrollToOptions) => {
+      if (
+        options.behavior === "instant" &&
+        options.top === root.scrollHeight - root.clientHeight &&
+        options.top < before
+      ) {
+        Object.defineProperty(window, "scrollY", original);
+        window.scrollTo = scroll;
+        document.body.dataset.clamped = "yes";
+      }
+      scroll(options);
+    }) as typeof window.scrollTo;
+  });
+}
+async function checkBottom(page: Page) {
+  await expect(page.locator("body")).toHaveAttribute("data-clamped", "yes");
+  const remaining = await page.evaluate(
+    () =>
+      document.documentElement.scrollHeight -
+      document.documentElement.clientHeight -
+      window.scrollY,
+  );
+  expect(Math.abs(remaining)).toBeLessThanOrEqual(1);
+}
+test("joining the last split PDF back into the first clamps the viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 844 });
+  await page.goto("/?tab=pdf");
+  const doc = await PDFDocument.create();
+  doc.addPage();
+  doc.addPage();
+  await page.locator("[data-drop=pdf] input[type=file]").setInputFiles({
+    name: "merge.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  });
+  await page.locator(".sheet-preview").last().click();
+  await page.getByText("分割", { exact: true }).click();
+  await expect(page.locator(".pdf-document")).toHaveCount(2);
+  await holdBottom(page);
+  await page
+    .locator(".page-grip")
+    .last()
+    .dragTo(page.locator(".sheet-preview").first());
+  await expect(page.locator(".pdf-document")).toHaveCount(1);
+  await expect(page.locator(".pdf-tile")).toHaveCount(2);
+  await checkBottom(page);
+});
+for (const tab of ["convert", "edit", "scan"]) {
+  test(
+    tab + " clamps a stale scroll offset when content shrinks",
+    async ({ page }) => {
+      await page.setViewportSize({ width: 393, height: 650 });
+      await page.goto("/?tab=" + tab);
+      const panel = page.locator("article [data-drop=" + tab + "]");
+      const file = await image(page);
+      await panel
+        .locator("input[type=file]")
+        .first()
+        .setInputFiles(
+          tab === "convert"
+            ? [
+                file,
+                { ...file, name: "second.png" },
+                { ...file, name: "third.png" },
+              ]
+            : file,
+        );
+      if (tab === "edit")
+        await panel.getByText("px指定", { exact: true }).click();
+      if (tab === "scan")
+        await panel.locator(".export-settings summary").click();
+      const control =
+        tab === "convert"
+          ? panel.getByLabel("変換一覧から外す").last()
+          : tab === "edit"
+            ? panel.getByRole("button", { name: "%", exact: true })
+            : panel.locator(".export-settings summary");
+      await control.waitFor();
+      await holdBottom(page);
+      await control.evaluate((el) => (el as HTMLElement).click());
+      await checkBottom(page);
+    },
+  );
+}
+
+test("removing a conversion below the viewport preserves a valid position", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 650 });
+  await page.goto("/");
+  const source = await image(page);
+  await page
+    .locator("[data-drop=convert] input[type=file]")
+    .setInputFiles(
+      Array.from({ length: 6 }, (_, i) => ({ ...source, name: i + ".png" })),
+    );
+  await expect(page.locator(".job")).toHaveCount(6);
+  await page.evaluate(() => window.scrollTo(0, 250));
+  await page
+    .getByLabel("変換一覧から外す")
+    .last()
+    .evaluate((el) => (el as HTMLElement).click());
+  await expect(page.locator(".job")).toHaveCount(5);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  expect(await page.evaluate(() => window.scrollY)).toBe(250);
 });

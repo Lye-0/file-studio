@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspaceScroll } from "./useWorkspaceScroll";
 import Choice from "./Choice";
 import Intake from "./Intake";
 import { useEffect, useRef, useState } from "react";
@@ -79,6 +80,7 @@ export default function HomeShell({ initialTab }: { initialTab: AppTab }) {
   );
 }
 function Workspace({ initialTab }: { initialTab: AppTab }) {
+  const desk = useWorkspaceScroll();
   const [tab, set] = useState(initialTab);
   const [preview, setPreview] = useState<File>();
   const [files, store] = useState<File[]>([]);
@@ -313,7 +315,7 @@ function Workspace({ initialTab }: { initialTab: AppTab }) {
             ファイルへ
           </small>
         </header>
-        <div className="desk">
+        <div className="desk" ref={desk}>
           <aside data-drop="shelf">
             <div className="line">
               <h2>
