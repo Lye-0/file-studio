@@ -284,7 +284,17 @@ test("scan output only, camera options, sound and theme", async ({ page }) => {
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       const data = this.buffer?.getChannelData(0);
-      if (data && data.some((n) => Math.abs(n) > 0.25)) {
+      const rate = this.buffer?.sampleRate ?? 0;
+      const peak = (start: number, end: number) =>
+        data
+          ?.subarray(Math.round(start * rate), Math.round(end * rate))
+          .some((n) => Math.abs(n) > 0.25);
+      if (
+        data &&
+        data.length / rate < 0.4 &&
+        peak(0, 0.04) &&
+        peak(0.1, 0.15)
+      ) {
         this.addEventListener("ended", () => {
           document.body.dataset.played = String(
             Number(document.body.dataset.played || 0) + 1,

@@ -2,27 +2,78 @@
 let context: AudioContext | undefined;
 let player: HTMLAudioElement | undefined;
 
-function samples(rate: number) {
-  const data = new Float32Array(Math.round(rate * 0.55));
+// Both playback paths use the same short, locally synthesized shutter.
+const rate = 44100;
+let pcm: Float32Array<ArrayBuffer> | undefined;
+function samples() {
+  if (pcm) return pcm;
+  const data = new Float32Array(Math.round(rate * 0.32));
   let seed = 7;
-  for (let i = 0; i < data.length; i++) {
-    const t = i / rate - 0.06;
-    if (t < 0) continue;
-    seed = (seed * 16807) % 2147483647;
-    const noise = seed / 1073741824 - 1;
-    const elapsed = t > 0.14 ? t - 0.14 : t;
-    const click =
-      (noise * 0.44 + Math.sin(elapsed * (t > 0.14 ? 4900 : 7800)) * 0.4) *
-      Math.exp(-elapsed * 27);
-    const chime = Math.sin(2 * Math.PI * 1050 * t) * 0.31 * Math.exp(-t * 8);
-    data[i] = Math.tanh((click + chime) * 1.9);
+  // Band-limited friction from the travelling curtain and the latch.
+  function burst(
+    start: number,
+    attack: number,
+    decay: number,
+    low: number,
+    high: number,
+    gain: number,
+  ) {
+    const a = 1 - Math.exp((-2 * Math.PI * low) / rate);
+    const b = 1 - Math.exp((-2 * Math.PI * high) / rate);
+    let slow = 0,
+      fast = 0;
+    const offset = Math.round(start * rate);
+    for (
+      let i = offset;
+      i < Math.min(data.length, offset + decay * rate * 7);
+      i++
+    ) {
+      const t = (i - offset) / rate;
+      seed = (seed * 16807) % 2147483647;
+      const noise = seed / 1073741824 - 1;
+      slow += a * (noise - slow);
+      fast += b * (noise - fast);
+      data[i] +=
+        (fast - slow) *
+        gain *
+        (1 - Math.exp(-t / attack)) *
+        Math.exp(-t / decay);
+    }
   }
+  // Two mechanical impacts with brief, inharmonic body resonances.
+  function impact(start: number, pitch: number, gain: number) {
+    burst(start, 0.00025, 0.007, 750, 8300, 1.12 * gain);
+    burst(start + 0.002, 0.001, 0.017, 180, 1700, 1.6 * gain);
+    const offset = Math.round(start * rate);
+    for (let i = offset; i < offset + rate * 0.09; i++) {
+      const t = (i - offset) / rate;
+      const phase =
+        2 * Math.PI * pitch * (t + 0.0018 * (1 - Math.exp(-t * 170)));
+      data[i] +=
+        gain *
+        (0.44 * Math.sin(phase) +
+          0.26 * Math.sin(phase * 2.37) +
+          0.16 * Math.sin(phase * 4.73)) *
+        Math.exp(-t * 105);
+    }
+  }
+  impact(0.012, 430, 0.83);
+  burst(0.026, 0.003, 0.02, 1700, 6500, 0.58);
+  burst(0.048, 0.018, 0.045, 2100, 8800, 0.66);
+  impact(0.113, 305, 1);
+  impact(0.128, 545, 0.35);
+  burst(0.146, 0.002, 0.022, 460, 3900, 0.5);
+  for (let i = 0; i < data.length; i++) {
+    const reflection =
+      (data[i - 389] || 0) * 0.16 + (data[i - 751] || 0) * 0.09;
+    data[i] = 0.93 * Math.tanh(1.45 * (data[i] + reflection));
+  }
+  pcm = data;
   return data;
 }
 export function prepareShutter() {
   if (player) return player;
-  const rate = 44100,
-    pcm = samples(rate);
+  const pcm = samples();
   const bytes = new Uint8Array(44 + pcm.length * 2);
   const v = new DataView(bytes.buffer);
   const write = (pos: number, text: string) =>
@@ -77,8 +128,8 @@ function playWeb() {
     context = new AudioContext({ latencyHint: "interactive" });
   const ctx = context;
   const resume = ctx.resume();
-  const pcm = samples(ctx.sampleRate);
-  const buffer = ctx.createBuffer(1, pcm.length, ctx.sampleRate);
+  const pcm = samples();
+  const buffer = ctx.createBuffer(1, pcm.length, rate);
   buffer.copyToChannel(pcm, 0);
   const node = ctx.createBufferSource();
   node.buffer = buffer;
