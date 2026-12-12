@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: process.env.STUDIO_LAN_IPS?.split(",").filter(Boolean),
   devIndicators: false,
   // wasm-vips / ffmpeg.wasm などで SharedArrayBuffer が必要になる可能性があるため、
   // COOP / COEP は残します。

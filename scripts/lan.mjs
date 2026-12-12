@@ -1,7 +1,8 @@
 import { networkInterfaces } from "node:os";
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { X509Certificate } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 const ips = Object.values(networkInterfaces())
   .flat()
@@ -12,25 +13,14 @@ const ips = Object.values(networkInterfaces())
       /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address),
   )
   .map((a) => a.address);
-const host =
-  process.argv.slice(2).find((arg) => !arg.startsWith("--")) ??
-  (ips.length === 1 ? ips[0] : undefined);
-if (!ips.includes(host)) {
-  console.error("利用するLANのIPを指定してください。候補", ips);
-  process.exit(1);
-}
-const tls = !process.argv.includes("--http");
+const key = process.env.LAN_KEY ?? ".lan/key.pem";
+const cert = process.env.LAN_CERT ?? ".lan/cert.pem";
+const tls =
+  !process.argv.includes("--http") && existsSync(key) && existsSync(cert);
 const port = process.env.PORT ?? "3000";
-const args = ["dev", "-H", host, "-p", port];
+const args = ["dev", "-H", "0.0.0.0", "-p", port];
+const identity = tls ? new X509Certificate(readFileSync(cert)) : null;
 if (tls) {
-  const key = process.env.LAN_KEY ?? join(".lan", "key.pem");
-  const cert = process.env.LAN_CERT ?? join(".lan", "cert.pem");
-  if (!existsSync(key) || !existsSync(cert))
-    throw Error(
-      "先に npm run cert:lan -- " +
-        host +
-        " を実行するか LAN_KEY と LAN_CERT を指定してください",
-    );
   args.push(
     "--experimental-https",
     "--experimental-https-key",
@@ -43,13 +33,22 @@ await import("./sync-ffmpeg.mjs");
 await import("./sync-vips.mjs");
 await import("./sync-pdf.mjs");
 console.log(
-  "信頼するLANでのみ使用してください。",
-  (tls ? "https" : "http") + "://" + host + ":" + port,
+  "0.0.0.0 で全IPv4インターフェースに公開します。信頼するLANでのみ使用してください。",
 );
+for (const ip of ips) {
+  console.log(
+    (tls ? "https" : "http") + "://" + ip + ":" + port,
+    identity && !identity.checkIP(ip) ? "（証明書の対象外）" : "",
+  );
+}
+if (!tls)
+  console.log(
+    "スマホのカメラにはHTTPSが必要です。npm run cert:lan -- <LANのIPv4> で証明書を準備してください。",
+  );
 const result = spawnSync(
   process.execPath,
   ["node_modules/next/dist/bin/next", ...args],
-  { stdio: "inherit" },
+  { stdio: "inherit", env: { ...process.env, STUDIO_LAN_IPS: ips.join(",") } },
 );
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;
