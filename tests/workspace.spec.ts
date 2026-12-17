@@ -1162,6 +1162,28 @@ test("drag a selection, cancel, reorder and send the group", async ({
     "true",
   );
   await expect(page.locator(".drag-stack")).toHaveText("2件");
+  const badge = page.locator(".drag-stack strong");
+  await expect(badge).toHaveCSS("background-color", "rgb(40, 97, 191)");
+  await expect
+    .poll(() =>
+      badge.evaluate((node) => getComputedStyle(node, "::before").content),
+    )
+    .toBe('"+"');
+  await page.mouse.move(2, 2);
+  await expect(page.locator(".drag-stack")).not.toHaveAttribute(
+    "data-can-drop",
+  );
+  await expect
+    .poll(() =>
+      badge.evaluate((node) => getComputedStyle(node, "::before").content),
+    )
+    .toBe("none");
+  await page.locator("nav [data-drop=pdf]").hover();
+  await expect
+    .poll(() =>
+      badge.evaluate((node) => getComputedStyle(node, "::before").content),
+    )
+    .toBe('"+"');
   await expect(page.locator(".drag-stack .thumb")).toHaveCount(2);
   await page.locator(".drag-stack").evaluate(async (node) => {
     await Promise.all(

@@ -220,6 +220,7 @@ export function fileDrag(
     if (list)
       list.toggleAttribute("data-sorting", !!inside && entries.length > 1);
     goal = inside ? "" : (hit?.dataset.drop ?? "");
+    ghost.toggleAttribute("data-can-drop", !!goal);
     animation = requestAnimationFrame(draw);
   }
   function move(ev: PointerEvent) {

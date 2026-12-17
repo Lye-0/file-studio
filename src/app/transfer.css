@@ -187,7 +187,7 @@
   border-radius: 18px;
   padding: 3px 8px;
   border: 2px solid white;
-  background: #14764b;
+  background: var(--brand);
   color: white;
   font-weight: 650;
   font-size: 13px;
@@ -196,7 +196,7 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.studio .drag-stack strong:before {
+.studio .drag-stack[data-can-drop] strong:before {
   content: "+";
   font-size: 16px;
   line-height: 1;
